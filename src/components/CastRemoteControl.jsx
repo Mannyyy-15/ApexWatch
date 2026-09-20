@@ -194,11 +194,11 @@ export function CastRemoteControl({ castSession, onDisconnect }) {
                   onChange={(e) => handleServerChange(e.target.value)}
                   className="bg-white/10 border border-white/15 rounded-lg px-2.5 py-1 text-xs text-white outline-none cursor-pointer"
                 >
-                  <option value="vidlink" className="bg-black">VidLink Pro</option>
-                  <option value="videasy" className="bg-black">Videasy HD</option>
+                  <option value="vidlink" className="bg-black">VidLink Pro 4K</option>
+                  <option value="vidsrc_sh" className="bg-black">VidSrc Primary</option>
+                  <option value="videasy" className="bg-black">Videasy Ultra</option>
                   <option value="vidsrc_pm" className="bg-black">VidSrc PM</option>
-                  <option value="autoembed_co" className="bg-black">AutoEmbed</option>
-                  <option value="smashystream" className="bg-black">SmashyStream</option>
+                  <option value="2embed" className="bg-black">2Embed Engine</option>
                 </select>
               </div>
             </div>

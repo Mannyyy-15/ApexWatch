@@ -29,7 +29,7 @@ export function VideoPlayer() {
  const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth);
  const [savedProgress, setSavedProgress] = useState(null);
  const [showResumeToast, setShowResumeToast] = useState(false);
- const [selectedServer, setSelectedServer] = useState('autoembed_co');
+ const [selectedServer, setSelectedServer] = useState('vidlink');
  const [showServerMenu, setShowServerMenu] = useState(false);
  const [showCastModal, setShowCastModal] = useState(false);
  const [activeCastSession, setActiveCastSession] = useState(null);
@@ -266,18 +266,11 @@ export function VideoPlayer() {
   }, [activeMovieId, activeSeason, movie?.type, showEpisodesMenu]);
 
   const SERVERS = [
-    { id: 'autoembed_co', name: 'Server 1 (AutoEmbed HD - Fast)' },
-    { id: 'videasy', name: 'Server 2 (Videasy Ultra - Multi-Lang)' },
-    { id: 'vidlink', name: 'Server 3 (VidLink Pro 4K)' },
-    { id: 'vidsrc_pm', name: 'Server 4 (VidSrc PM)' },
-    { id: 'vidsrc_to', name: 'Server 5 (VidSrc TO Engine)' },
-    { id: 'embed_su', name: 'Server 6 (EmbedSU Stream)' },
-    { id: 'vidsrc_cc', name: 'Server 7 (VidSrc CC v2)' },
-    { id: 'moviesapi', name: 'Server 8 (MoviesAPI Club)' },
-    { id: 'multiembed', name: 'Server 9 (MultiEmbed MOV)' },
-    { id: 'smashystream', name: 'Server 10 (SmashyStream Pro)' },
-    { id: '2embed', name: 'Server 11 (2Embed Engine)' },
-    { id: 'vidsrc_vip', name: 'Server 12 (VidSrc VIP)' }
+    { id: 'vidlink', name: 'Server 1 (VidLink Pro 4K - Trending)' },
+    { id: 'vidsrc_sh', name: 'Server 2 (VidSrc Primary - Fast)' },
+    { id: 'videasy', name: 'Server 3 (Videasy Ultra - Multi-Lang)' },
+    { id: 'vidsrc_pm', name: 'Server 4 (VidSrc PM - Mirror)' },
+    { id: '2embed', name: 'Server 5 (2Embed Engine - Global)' }
   ];
 
   const [fallbackMessage, setFallbackMessage] = useState('');
@@ -661,22 +654,22 @@ export function VideoPlayer() {
     const s = activeSeason || 1;
     const e = activeEpisode || 1;
 
-    if (selectedServer === 'autoembed_co') {
+    if (selectedServer === 'vidlink') {
+      return movie.type === 'tv' 
+        ? `https://vidlink.pro/tv/${id}/${s}/${e}?primaryColor=E50914`
+        : `https://vidlink.pro/movie/${id}?primaryColor=E50914`;
+    }
+
+    if (selectedServer === 'vidsrc_sh') {
       return movie.type === 'tv'
-        ? `https://autoembed.co/tv/tmdb/${id}-${s}-${e}`
-        : `https://autoembed.co/movie/tmdb/${id}`;
+        ? `https://vidsrc.sh/embed/tv/${id}/${s}/${e}`
+        : `https://vidsrc.sh/embed/movie/${id}`;
     }
 
     if (selectedServer === 'videasy') {
       return movie.type === 'tv'
-        ? `https://player.videasy.net/tv/${id}/${s}/${e}`
-        : `https://player.videasy.net/movie/${id}`;
-    }
-
-    if (selectedServer === 'vidlink') {
-      return movie.type === 'tv' 
-        ? `https://vidlink.pro/tv/${id}/${s}/${e}`
-        : `https://vidlink.pro/movie/${id}`;
+        ? `https://player.videasy.to/tv/${id}/${s}/${e}`
+        : `https://player.videasy.to/movie/${id}`;
     }
 
     if (selectedServer === 'vidsrc_pm') {
@@ -685,54 +678,15 @@ export function VideoPlayer() {
         : `https://vidsrc.pm/embed/movie/${id}`;
     }
 
-    if (selectedServer === 'vidsrc_to') {
-      return movie.type === 'tv'
-        ? `https://vidsrc.to/embed/tv/${id}/${s}/${e}`
-        : `https://vidsrc.to/embed/movie/${id}`;
-    }
-
-    if (selectedServer === 'embed_su') {
-      return movie.type === 'tv'
-        ? `https://embed.su/embed/tv/${id}/${s}/${e}`
-        : `https://embed.su/embed/movie/${id}`;
-    }
-    if (selectedServer === 'vidsrc_cc') {
-      return movie.type === 'tv'
-        ? `https://vidsrc.cc/v2/embed/tv/${id}/${s}/${e}`
-        : `https://vidsrc.cc/v2/embed/movie/${id}`;
-    }
-
-    if (selectedServer === 'moviesapi') {
-      return movie.type === 'tv'
-        ? `https://moviesapi.club/tv/${id}-${s}-${e}`
-        : `https://moviesapi.club/movie/${id}`;
-    }
-
-    if (selectedServer === 'multiembed') {
-      return movie.type === 'tv'
-        ? `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}`
-        : `https://multiembed.mov/?video_id=${id}&tmdb=1`;
-    }
-
-    if (selectedServer === 'smashystream') {
-      return movie.type === 'tv'
-        ? `https://player.smashystream.com/tv/${id}?s=${s}&e=${e}`
-        : `https://player.smashystream.com/movie/${id}`;
-    }
-
     if (selectedServer === '2embed') {
       return movie.type === 'tv'
         ? `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}`
         : `https://www.2embed.cc/embed/${id}`;
     }
 
-    if (selectedServer === 'vidsrc_vip') {
-      return movie.type === 'tv'
-        ? `https://vidsrc.vip/embed/tv/${id}/${s}/${e}`
-        : `https://vidsrc.vip/embed/movie/${id}`;
-    }
-
-    return `https://autoembed.co/movie/tmdb/${id}`;
+    return movie.type === 'tv'
+      ? `https://vidlink.pro/tv/${id}/${s}/${e}?primaryColor=E50914`
+      : `https://vidlink.pro/movie/${id}?primaryColor=E50914`;
   };
 
   const copyRoomCode = () => {
@@ -1231,7 +1185,7 @@ export function VideoPlayer() {
                     <span>Language & Subtitles</span>
                   </div>
                   <p className="text-[10px]">
-                    If subtitles are missing or audio is incorrect, switch to <strong className="text-white">Server 2</strong> or <strong className="text-white">Server 3</strong>.
+                    If subtitles are missing or audio is incorrect, switch to <strong className="text-white">Server 1</strong> or <strong className="text-white">Server 3</strong>.
                   </p>
                 </div>
 
