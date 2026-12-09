@@ -2,15 +2,21 @@
 const PREFIX = 'apex_watch_';
 
 export const storage = {
- get: (key, defaultValue = null) => {
- try {
- const item = localStorage.getItem(PREFIX + key);
- return item ? JSON.parse(item) : defaultValue;
- } catch (e) {
- console.error('Storage Error:', e);
- return defaultValue;
- }
- },
+  get: (key, defaultValue = null) => {
+    try {
+      const item = localStorage.getItem(PREFIX + key);
+      if (item === null) return defaultValue;
+      return JSON.parse(item);
+    } catch (e) {
+      console.warn('Corrupted localStorage value removed for key:', PREFIX + key, e);
+      try {
+        localStorage.removeItem(PREFIX + key);
+      } catch {
+        // ignore
+      }
+      return defaultValue;
+    }
+  },
  set: (key, value) => {
  try {
  localStorage.setItem(PREFIX + key, JSON.stringify(value));

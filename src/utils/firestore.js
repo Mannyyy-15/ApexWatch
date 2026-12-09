@@ -178,7 +178,7 @@ export const firestoreService = {
   },
 
   addToWatchlist: async (userId, profileId, contentId, contentType) => {
-    const ct = contentType === 'archive' ? 'archive' : (contentType === 'series' ? 'series' : 'movie');
+    const ct = contentType === 'archive' ? 'archive' : ((contentType === 'series' || contentType === 'tv') ? 'series' : 'movie');
     const data = { contentId, contentType: ct };
     if (isGuestUser(userId)) {
       localFallback.save('guest', profileId || 'default', 'watchlist', contentId, { ...data, addedAt: Date.now() });

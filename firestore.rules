@@ -206,7 +206,10 @@ service cloud.firestore {
                         incoming().contentId == existing().contentId &&
                         incoming().contentType == existing().contentType &&
                         incoming().updatedAt == request.time &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['progressSeconds', 'durationSeconds', 'completed', 'updatedAt']);
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'progressSeconds', 'durationSeconds', 'completed', 'updatedAt',
+                          'progress', 'title', 'poster', 'backdrop', 'year', 'season', 'episode', 'genres'
+                        ]);
           allow delete: if isSignedIn() && (request.auth.uid == userId || hasAdminAccess());
         }
 

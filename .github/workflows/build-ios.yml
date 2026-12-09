@@ -17,10 +17,10 @@ jobs:
       - name: ⬇️ Checkout Code
         uses: actions/checkout@v4
 
-      - name: 🟢 Setup Node.js 20
+      - name: 🟢 Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: 📦 Install Dependencies
@@ -35,7 +35,6 @@ jobs:
           echo "VITE_FIREBASE_STORAGE_BUCKET=${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}" >> .env
           echo "VITE_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}" >> .env
           echo "VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }}" >> .env
-          echo "VITE_GEMINI_API_KEY=${{ secrets.VITE_GEMINI_API_KEY }}" >> .env
 
       - name: 🏗️ Build Web App
         run: npm run build
@@ -59,6 +58,7 @@ jobs:
       - name: 🔨 Build iOS for Simulator (No Signing)
         working-directory: ios/App
         run: |
+          set -o pipefail
           xcodebuild \
             -project App.xcodeproj \
             -scheme App \
@@ -71,7 +71,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             ONLY_ACTIVE_ARCH=NO \
-            build | xcpretty || true
+            build | xcpretty
 
       - name: 📦 Package .app as unsigned IPA
         run: |

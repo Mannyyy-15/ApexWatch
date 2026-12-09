@@ -60,3 +60,20 @@ This file records material changes made during the production-quality improvemen
 - No Vitest/RTL/Playwright or Firestore emulator rule tests added.
 - AppContext.jsx still large; deeper refactors deferred.
 - Capacitor allowNavigation was narrowed earlier; verify required embed hosts (vidsrc.net was removed previously).
+
+## Core Audit Remediation Pass - 2026-12-09
+- **Firestore rules & client alignment:**
+  - `firestore.rules`: Expanded `watchProgress` `allow update` `affectedKeys()` allowlist to include `progress`, `title`, `poster`, `backdrop`, `year`, `season`, `episode`, and `genres` so subsequent episode/progress updates are not rejected.
+  - `src/utils/firestore.js`: Mapped `contentType === 'tv'` to `'series'` in `addToWatchlist` to match Firestore rules.
+  - `src/utils/storage.js`: Added corrupted JSON detection and automatic cleanup in `storage.get`.
+- **Security & CI cleanup:**
+  - Removed unused plaintext-password `src/utils/mockAuth.js`.
+  - `.github/workflows/build-ios.yml`: Upgraded Node to 22, removed `VITE_GEMINI_API_KEY` from `.env` generation, and removed `|| true` from `xcodebuild ... | xcpretty` (added `set -o pipefail`) so Xcode build failures fail CI properly.
+  - `vercel.json`: Added `Strict-Transport-Security` header (`max-age=63072000; includeSubDomains; preload`).
+- **PWA & assets:**
+  - Generated dedicated `public/icon-192.png` (192x192) and `public/icon-512.png` (512x512) from `public/logo.png` using `sharp`.
+  - Updated `public/manifest.json` to reference the dedicated icons with `any maskable` purpose, added `scope: "/"`, and changed `orientation` from `portrait` to `any`.
+  - Updated `public/sw.js` (`apexwatch-v3`) to precache the new icon assets.
+- **Automated testing & CI:**
+  - Added `tests/storage.test.mjs` and `tests/audit-invariants.test.mjs` using `node:test`.
+  - Added `"test": "node --test tests/*.test.mjs"` to `package.json` and wired `npm test` into `.github/workflows/ci.yml`.

@@ -1,9 +1,11 @@
-const CACHE_NAME = 'apexwatch-v2'; // Increment version to force update
+const CACHE_NAME = 'apexwatch-v3'; // Increment version to force update
 const ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/logo.png'
+  '/logo.png',
+  '/icon-192.png',
+  '/icon-512.png'
 ];
 
 // Install Event
