@@ -1,30 +1,22 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { useAppContext } from '../context/AppContext';
+import { useAppContext, needsOnboarding } from '../context/AppContext';
 import { Plus } from 'lucide-react';
 import { firestoreService } from '../utils/firestore';
 import { AvatarBuilderModal } from './AvatarBuilderModal';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 
 export function ProfilesSelection() {
  const { profiles, setActiveProfile, setCurrentView, user } = useAppContext();
  const [isBuilderOpen, setIsBuilderOpen] = useState(false);
 
- useEffect(() => {
-    const timer = setTimeout(() => {
-      const firstFocusable = document.querySelector('.profiles-container .tv-focusable');
-      if (firstFocusable) firstFocusable.focus();
-    }, 200);
-    return () => clearTimeout(timer);
-  }, []);
-
  const handleSelectProfile = (profile) => {
     sessionStorage.setItem('apexwatch_profile_chosen_session', 'true');
     sessionStorage.setItem('apexwatch_tv_profile_selected', 'true');
     setActiveProfile(profile);
-    if (profile.hasOnboarded) {
-      setCurrentView('home');
-    } else {
+    if (needsOnboarding(profile)) {
       setCurrentView('onboarding');
+    } else {
+      setCurrentView('home');
     }
   };
 
@@ -65,13 +57,13 @@ export function ProfilesSelection() {
  role="button"
  className="flex flex-col items-center gap-4 cursor-pointer group outline-none tv-focusable"
  >
- <div className="w-24 h-24 md:w-36 md:h-36 rounded-[24px] overflow-hidden border border-white/10 group-hover:border-accent group-focus:border-accent transition-all duration-500 shadow-2xl relative bg-white/5">
- <img src={profile.avatarUrl} alt={profile.name} className="w-full h-full object-cover group-hover:scale-105 group-focus:scale-105 transition-transform duration-500" referrerPolicy="no-referrer"/>
+ <div className="w-24 h-24 md:w-36 md:h-36 rounded-[24px] overflow-hidden border border-white/10 group-hover:border-accent group-focus-visible:border-accent transition-all duration-500 shadow-2xl relative bg-white/5">
+ <img src={profile.avatarUrl} alt={profile.name} className="w-full h-full object-cover group-hover:scale-105 group-focus-visible:scale-105 transition-transform duration-500" referrerPolicy="no-referrer"/>
  {profile.isKid && (<div className="absolute top-2 right-2 bg-accent/20 backdrop-blur-md px-2 py-0.5 rounded text-[8px] font-black tracking-widest text-white border border-accent/30 shadow-md">
  KIDS
  </div>)}
  </div>
- <span className="text-white/40 group-hover:text-white group-focus:text-white transition-all text-sm md:text-base font-black uppercase tracking-wider">{profile.name}</span>
+ <span className="text-white/40 group-hover:text-white group-focus-visible:text-white transition-all text-sm md:text-base font-black uppercase tracking-wider">{profile.name}</span>
  </motion.div>))}
 
  {profiles.length < 5 && (<motion.div 
@@ -87,7 +79,7 @@ export function ProfilesSelection() {
  role="button"
  className="flex flex-col items-center gap-4 cursor-pointer group outline-none tv-focusable"
  >
- <div className="w-24 h-24 md:w-36 md:h-36 rounded-[24px] border border-white/10 flex items-center justify-center group-hover:border-accent group-hover:bg-accent/5 group-focus:border-accent transition-all duration-500 bg-glass-bg backdrop-blur-xl">
+ <div className="w-24 h-24 md:w-36 md:h-36 rounded-[24px] border border-white/10 flex items-center justify-center group-hover:border-accent group-hover:bg-accent/5 group-focus-visible:border-accent transition-all duration-500 bg-glass-bg backdrop-blur-xl">
  <Plus size={36} className="text-white/20 group-hover:text-accent transition-all duration-500"/>
  </div>
  <span className="text-white/40 group-hover:text-white transition-all text-sm md:text-base font-black uppercase tracking-wider">Add New</span>

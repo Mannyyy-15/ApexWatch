@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, Play, RotateCw, X, Server, Globe, Users, Subtitles, ListVideo, Cast, Zap, FastForward, Gauge, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Play, RotateCw, X, Server, Globe, Users, Subtitles, ListVideo, Cast, Zap, FastForward, Gauge, RefreshCw, WifiOff } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import { tmdb } from '../utils/tmdb';
+import { providersFor, getProvider, buildStreamUrl, getPreferredProviderId, rememberProvider } from '../config/streamProviders';
+import { fetchTitle as fetchArchiveTitle } from '../utils/archive';
 import { useTVBackHandler } from '../hooks/useTV';
 import { firestoreService } from '../utils/firestore';
 import { CastModal } from './CastModal';
@@ -24,12 +26,14 @@ export function VideoPlayer() {
 
  const [movie, setMovie] = useState(null);
  const [startTime, setStartTime] = useState(0);
+ const [streamIndex, setStreamIndex] = useState(0);
+ const videoRef = useRef(null);
  const [loading, setLoading] = useState(true);
  const [playerReady, setPlayerReady] = useState(false);
  const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth);
  const [savedProgress, setSavedProgress] = useState(null);
  const [showResumeToast, setShowResumeToast] = useState(false);
- const [selectedServer, setSelectedServer] = useState('vidlink');
+ const [selectedServer, setSelectedServer] = useState(() => getPreferredProviderId('movie'));
  const [showServerMenu, setShowServerMenu] = useState(false);
  const [showCastModal, setShowCastModal] = useState(false);
  const [activeCastSession, setActiveCastSession] = useState(null);
@@ -67,6 +71,12 @@ export function VideoPlayer() {
   const [showSkipIntro, setShowSkipIntro] = useState(true);
   const [speed, setSpeed] = useState(1.0);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
+
+  // The speed control used to do nothing (it never reached the iframe). Native
+  // archive playback can honour it.
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.playbackRate = speed;
+  }, [speed, streamIndex, movie?.id]);
   const [doubleTapFeedback, setDoubleTapFeedback] = useState(null);
   const lastTapRef = useRef({ left: 0, right: 0 });
 
@@ -265,58 +275,86 @@ export function VideoPlayer() {
     fetchEpisodes();
   }, [activeMovieId, activeSeason, movie?.type, showEpisodesMenu]);
 
-  const SERVERS = [
-    { id: 'vidlink', name: 'Server 1 (VidLink Pro 4K - Trending)' },
-    { id: 'vidsrc_sh', name: 'Server 2 (VidSrc Primary - Fast)' },
-    { id: 'videasy', name: 'Server 3 (Videasy Ultra - Multi-Lang)' },
-    { id: 'vidsrc_pm', name: 'Server 4 (VidSrc PM - Mirror)' },
-    { id: '2embed', name: 'Server 5 (2Embed Engine - Global)' }
-  ];
+  // Providers that can serve this title's type (movie / tv).
+  const servers = providersFor(movie?.type || activeMediaType || 'movie');
 
   const [fallbackMessage, setFallbackMessage] = useState('');
   const [showSlowPrompt, setShowSlowPrompt] = useState(false);
-  const [watchdogDismissed, setWatchdogDismissed] = useState(false);
   const watchdogTimerRef = useRef(null);
+  // How many times we silently moved the user to another host for this
+  // episode. Reset per title, not per host, so the chain actually completes.
+  const autoHopsRef = useRef(0);
+  // Any postMessage from the frame, or the browser losing focus to a click
+  // inside the frame, proves the host actually rendered a player.
+  const sawMessageRef = useRef(false);
+  const userEngagedRef = useRef(false);
 
-  const switchToNextServer = useCallback(() => {
+  const advanceServer = useCallback(() => {
+    // The trailer is a deliberate user choice, never part of the auto rotation.
+    const list = providersFor(movie?.type || activeMediaType || 'movie').filter((s) => s.id !== 'trailer');
+    const currentIndex = list.findIndex((s) => s.id === selectedServer);
+    const next = list[(currentIndex + 1) % list.length];
+    if (!next || next.id === selectedServer) return false;
+    setSelectedServer(next.id);
     setShowSlowPrompt(false);
-    const currentIndex = SERVERS.findIndex(s => s.id === selectedServer);
-    const nextIndex = (currentIndex + 1) % SERVERS.length;
-    const nextServer = SERVERS[nextIndex];
-    setSelectedServer(nextServer.id);
-    setFallbackMessage(`Switching to ${nextServer.name}...`);
+    setFallbackMessage(`That source didn't respond — trying ${next.label}…`);
     setShowFallbackToast(true);
     setTimeout(() => setShowFallbackToast(false), 4000);
-  }, [selectedServer]);
+    return true;
+  }, [selectedServer, movie?.type, activeMediaType]);
 
   const handleIframeError = useCallback(() => {
-    switchToNextServer();
-  }, [switchToNextServer]);
+    advanceServer();
+  }, [advanceServer]);
 
-  // Stall & Buffering Watchdog: prompts user if server doesn't respond, but relies on manual switch
+  // Health watchdog. An iframe never fires `error` for a 403 or a "video not
+  // found" page, and only some hosts report playback back to us, so the only
+  // real signals are: playback progress, a postMessage from the frame, or the
+  // parent window losing focus when the user clicks inside the frame.
+  // Walk the host chain up to 3 times, then stop and ask.
   useEffect(() => {
+    // Archive titles play in a native <video>; there is no embed host to rotate.
+    if (movie?.source === 'archive') return;
     setShowSlowPrompt(false);
-    setWatchdogDismissed(false);
+    sawMessageRef.current = false;
+    userEngagedRef.current = false;
     if (watchdogTimerRef.current) clearTimeout(watchdogTimerRef.current);
 
-    // If stream does not report timeupdate within 12s, trigger manual prompt
+    // Clicking into a cross-origin iframe blurs the parent window — that means
+    // the host drew something the user could click.
+    const onBlur = () => { userEngagedRef.current = true; };
+    window.addEventListener('blur', onBlur);
+
+    const grace = selectedServer === 'vidlink' ? 12000 : 20000;
     watchdogTimerRef.current = setTimeout(() => {
-      if (localTime === 0 && !watchdogDismissed) {
+      if (localTime > 0 || sawMessageRef.current || userEngagedRef.current) return;
+      if (autoHopsRef.current < 3 && advanceServer()) {
+        autoHopsRef.current += 1;
+      } else {
         setShowSlowPrompt(true);
       }
-    }, 12000);
+    }, grace);
 
     return () => {
+      window.removeEventListener('blur', onBlur);
       if (watchdogTimerRef.current) clearTimeout(watchdogTimerRef.current);
     };
   }, [selectedServer, activeMovieId, activeSeason, activeEpisode]);
 
-  // Dismiss watchdog once playback starts
+  // New title: the hop budget starts over.
   useEffect(() => {
-    if (localTime > 0 && showSlowPrompt) {
+    autoHopsRef.current = 0;
+    setStreamIndex(0);
+  }, [activeMovieId, activeSeason, activeEpisode]);
+
+  // Playback confirmed: remember this host and cancel the watchdog.
+  useEffect(() => {
+    if (localTime > 0) {
       setShowSlowPrompt(false);
+      if (watchdogTimerRef.current) clearTimeout(watchdogTimerRef.current);
+      if (selectedServer !== 'trailer') rememberProvider(selectedServer);
     }
-  }, [localTime, showSlowPrompt]);
+  }, [localTime, selectedServer]);
 
 
  useEffect(() => {
@@ -373,6 +411,18 @@ export function VideoPlayer() {
  const loadMovieAndProgress = async () => {
  setLoading(true);
  try {
+ // Internet Archive titles are self-contained: no TMDB round trip, and the
+ // MP4 list is resolved once.
+ if (activeMediaType === 'archive') {
+ const item = await fetchArchiveTitle(activeMovieId);
+ if (!item) throw new Error('Archive title not found');
+ setMovie(item);
+ if (activeParty) setStartTime(activeParty.currentTime || 0);
+ setPlayerReady(true);
+ setLoading(false);
+ return;
+ }
+
  let data;
  if (activeMediaType === 'movie') {
  data = await tmdb.fetchMovieDetails(activeMovieId);
@@ -391,7 +441,8 @@ export function VideoPlayer() {
  }
 
  const formatted = tmdb.formatMovie(data);
- setMovie(formatted);
+ const trailer = data?.videos?.results?.find(v => v.type === 'Trailer' && v.site === 'YouTube');
+ setMovie({ ...formatted, trailerKey: trailer?.key || null });
 
         // If joining a Watch Party, sync starting time from the active room
         if (activeParty) {
@@ -444,6 +495,9 @@ export function VideoPlayer() {
 
     const handleMessage = (event) => {
       try {
+        if (iframeRef.current && event.source === iframeRef.current.contentWindow) {
+          sawMessageRef.current = true;
+        }
         if (typeof event.data === 'string') {
           let payload;
           try {
@@ -649,44 +703,9 @@ export function VideoPlayer() {
   }
 
   const getEmbedUrl = () => {
-    if (!movie) return '';
-    const id = movie.tmdbId || movie.id;
-    const s = activeSeason || 1;
-    const e = activeEpisode || 1;
-
-    if (selectedServer === 'vidlink') {
-      return movie.type === 'tv' 
-        ? `https://vidlink.pro/tv/${id}/${s}/${e}?primaryColor=E50914`
-        : `https://vidlink.pro/movie/${id}?primaryColor=E50914`;
-    }
-
-    if (selectedServer === 'vidsrc_sh') {
-      return movie.type === 'tv'
-        ? `https://vidsrc.sh/embed/tv/${id}/${s}/${e}`
-        : `https://vidsrc.sh/embed/movie/${id}`;
-    }
-
-    if (selectedServer === 'videasy') {
-      return movie.type === 'tv'
-        ? `https://player.videasy.to/tv/${id}/${s}/${e}`
-        : `https://player.videasy.to/movie/${id}`;
-    }
-
-    if (selectedServer === 'vidsrc_pm') {
-      return movie.type === 'tv'
-        ? `https://vidsrc.pm/embed/tv/${id}/${s}/${e}`
-        : `https://vidsrc.pm/embed/movie/${id}`;
-    }
-
-    if (selectedServer === '2embed') {
-      return movie.type === 'tv'
-        ? `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}`
-        : `https://www.2embed.cc/embed/${id}`;
-    }
-
-    return movie.type === 'tv'
-      ? `https://vidlink.pro/tv/${id}/${s}/${e}?primaryColor=E50914`
-      : `https://vidlink.pro/movie/${id}?primaryColor=E50914`;
+    if (!movie) return null;
+    if (movie.source === 'archive') return null; // native <video>, not an embed
+    return buildStreamUrl(getProvider(selectedServer), movie, activeSeason, activeEpisode);
   };
 
   const copyRoomCode = () => {
@@ -710,22 +729,81 @@ export function VideoPlayer() {
         {/* Left Side: Video Player Column */}
         <div className={`relative h-full transition-all duration-300 ${activeParty ? 'w-full md:w-[calc(100%-320px)]' : 'w-full'}`}>
           
-          {playerReady && (
+          {playerReady && movie?.streams?.length > 0 && (
+            <div className="absolute inset-0 w-full h-full bg-black">
+              <video
+                key={movie.streams[streamIndex]}
+                ref={videoRef}
+                src={movie.streams[streamIndex]}
+                poster={movie.backdrop}
+                controls
+                autoPlay
+                playsInline
+                preload="metadata"
+                className="w-full h-full"
+                onTimeUpdate={(e) => {
+                  setLocalTime(e.currentTarget.currentTime);
+                  if (e.currentTarget.duration) setDuration(e.currentTarget.duration);
+                }}
+                onLoadedMetadata={(e) => {
+                  if (startTime > 0 && startTime < e.currentTarget.duration) {
+                    e.currentTarget.currentTime = startTime;
+                  }
+                }}
+                onError={() => {
+                  // The archive often has several encodes; try the next one
+                  // before showing a failure.
+                  if (streamIndex + 1 < movie.streams.length) setStreamIndex((i) => i + 1);
+                  else setShowSlowPrompt(true);
+                }}
+              />
+            </div>
+          )}
+
+          {playerReady && embedUrl && (
             <motion.div 
               initial={{ opacity: 0 }} 
               animate={{ opacity: 1 }} 
               className="absolute inset-0 w-full h-full"
             >              <iframe 
+                key={embedUrl}
                 ref={iframeRef}
                 src={embedUrl} 
                 className="w-full h-full border-none" 
                 allowFullScreen={true}
                 allow="autoplay *; encrypted-media *; picture-in-picture *; fullscreen *; presentation *; accelerometer *; gyroscope *; clipboard-write *"
                 referrerPolicy="no-referrer"
-                title={movie.title}
+                title={movie?.title || 'Player'}
                 onError={handleIframeError}
               />
             </motion.div>
+          )}
+
+          {/* Nothing playable: never leave a black screen. */}
+          {playerReady && !embedUrl && !(movie?.streams?.length > 0) && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-8 text-center">
+              <WifiOff size={40} className="text-white/25" />
+              <h3 className="text-white font-black text-lg uppercase tracking-wider">No source answered for this title</h3>
+              <p className="text-white/50 text-sm max-w-sm">
+                Every configured source failed. Switch source from the menu, or play the trailer.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {movie?.trailerKey && (
+                  <button
+                    onClick={() => setSelectedServer('trailer')}
+                    className="flex items-center gap-2 px-6 py-3 bg-accent text-white font-black text-xs uppercase tracking-wider rounded-xl hover:bg-accent-hover"
+                  >
+                    <Play size={14} fill="currentColor" /> Play trailer
+                  </button>
+                )}
+                <button
+                  onClick={() => setShowServerMenu(true)}
+                  className="flex items-center gap-2 px-6 py-3 bg-white/10 border border-white/15 text-white font-black text-xs uppercase tracking-wider rounded-xl hover:bg-white/15"
+                >
+                  <Server size={14} /> Choose source
+                </button>
+              </div>
+            </div>
           )}
 
           {/* Top Hover & Tap Area (Non-blocking: middle of screen is 100% click-through for player play/pause) */}
@@ -1025,7 +1103,7 @@ export function VideoPlayer() {
 
           {/* Slow Server Response / Buffering Watchdog Alert */}
           <AnimatePresence>
-            {showSlowPrompt && !watchdogDismissed && (
+            {showSlowPrompt && (
               <motion.div
                 initial={{ opacity: 0, y: 30, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1038,22 +1116,28 @@ export function VideoPlayer() {
                       <RefreshCw size={20} className="animate-spin" />
                     </div>
                     <div className="min-w-0">
-                      <h4 className="text-white text-xs font-black uppercase tracking-wider">Slow Stream Response?</h4>
-                      <p className="text-white/60 text-[10px] truncate">If the video isn't loading, try another server.</p>
+                      <h4 className="text-white text-xs font-black uppercase tracking-wider">This server isn't responding</h4>
+                      <p className="text-white/60 text-[10px] truncate">Try another source, or watch the official trailer.</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <button
-                      onClick={switchToNextServer}
+                      onClick={advanceServer}
                       className="py-2 px-3 bg-yellow-500 hover:bg-yellow-400 text-black font-black text-[10px] uppercase tracking-wider rounded-xl transition-all cursor-pointer active:scale-95 shadow-md"
                     >
-                      Next Server
+                      Next Source
                     </button>
+                    {movie?.trailerKey && (
+                      <button
+                        onClick={() => { setShowSlowPrompt(false); setSelectedServer('trailer'); }}
+                        className="p-2 hover:bg-white/10 text-white/60 hover:text-white rounded-lg transition-all cursor-pointer"
+                        title="Play trailer instead"
+                      >
+                        <Play size={16} />
+                      </button>
+                    )}
                     <button
-                      onClick={() => {
-                        setShowSlowPrompt(false);
-                        setWatchdogDismissed(true);
-                      }}
+                      onClick={() => setShowSlowPrompt(false)}
                       className="p-2 hover:bg-white/10 text-white/40 hover:text-white rounded-lg transition-all cursor-pointer"
                       title="Keep waiting"
                     >
@@ -1185,12 +1269,12 @@ export function VideoPlayer() {
                     <span>Language & Subtitles</span>
                   </div>
                   <p className="text-[10px]">
-                    If subtitles are missing or audio is incorrect, switch to <strong className="text-white">Server 1</strong> or <strong className="text-white">Server 3</strong>.
+                    If subtitles are missing or audio is wrong, switch source. Sources are third-party and not guaranteed.
                   </p>
                 </div>
 
                 <div className="space-y-2 overflow-y-auto flex-1 pr-1 pb-2 min-h-0 touch-pan-y overscroll-contain">
-                  {SERVERS.map((srv) => {
+                  {servers.map((srv) => {
                     const isSelected = selectedServer === srv.id;
                     return (
                       <button
@@ -1207,7 +1291,7 @@ export function VideoPlayer() {
                       >
                         <div className="flex items-center gap-3">
                           <div className={`w-2 h-2 rounded-full ${isSelected ? 'bg-white animate-pulse' : 'bg-white/20'}`} />
-                          <span>{srv.name}</span>
+                          <span>{srv.label}</span>
                         </div>
                         {isSelected && <span className="text-[9px] bg-white/20 px-2 py-0.5 rounded-full">Active</span>}
                       </button>

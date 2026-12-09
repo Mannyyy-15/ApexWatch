@@ -121,7 +121,7 @@ function Card({ movie, isTop, isSwiped, offset, onSwipe, onClick, onAdd }) {
  <div className="absolute inset-0 rounded-2xl md:rounded-3xl overflow-hidden pointer-events-none">
  <img
  src={movie.poster || movie.backdrop}
- alt={movie.title}
+ alt={movie.title} loading="lazy" decoding="async"
  className="absolute inset-0 w-full h-full object-cover pointer-events-none"
  />
  

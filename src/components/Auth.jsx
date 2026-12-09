@@ -49,7 +49,6 @@ export function Auth() {
  await signUp(email, password, name);
  }
  setSuccess('Successfully logged in!');
- setTimeout(() => setCurrentView('profiles'), 1200);
  } catch (err) {
  console.error('Auth error:', err);
  setError(err.message.includes('auth/user-not-found') ? 'No account found.' : 
@@ -67,7 +66,8 @@ export function Auth() {
  try {
  await loginWithGoogle();
  setSuccess('Successfully logged in!');
- setTimeout(() => setCurrentView('profiles'), 1200);
+ // Auth state decides the next screen: onboarding for a new account, the
+ // profile picker otherwise. Navigating here raced that and skipped onboarding.
  } catch (err) {
  console.error('Google Auth error:', err);
  setError('Google login failed.');
@@ -209,7 +209,7 @@ export function Auth() {
 
  <button 
  onClick={() => {
- setCurrentView('profiles');
+ setCurrentView('home');
  }}
  className="w-full bg-white/5 border border-white/10 text-white/70 hover:text-white py-3 rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-white/10 transition-all flex items-center justify-center cursor-pointer tv-focusable"
  >

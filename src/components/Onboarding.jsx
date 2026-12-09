@@ -14,7 +14,7 @@ const LANGUAGES = [
 ];
 
 export function Onboarding() {
- const { setCurrentView, activeProfile, user } = useAppContext();
+ const { setCurrentView, activeProfile, user, setActiveProfile, setProfiles } = useAppContext();
  const [selectedGenres, setSelectedGenres] = useState([]);
  const [selectedLanguages, setSelectedLanguages] = useState(['English']);
 
@@ -38,17 +38,20 @@ export function Onboarding() {
 
  const handleComplete = async () => {
  if (!activeProfile || !user) return;
- 
- try {
- await firestoreService.updateUserProfile(user.uid, activeProfile.id, {
+
+ const preferences = {
  hasOnboarded: true,
  preferredGenres: selectedGenres,
  preferredLanguages: selectedLanguages
- });
+ };
+
+ // Local state first: the feed is built from activeProfile, and a failed
+ // write (offline, mock user) must not trap the user on this screen.
+ const updated = { ...activeProfile, ...preferences };
+ setActiveProfile(updated);
+ setProfiles(prev => prev.map(p => (p.id === updated.id ? updated : p)));
+ firestoreService.updateUserProfile(user.uid, activeProfile.id, preferences).catch(() => {});
  setCurrentView('home');
- } catch (error) {
- console.error('Error completing onboarding:', error);
- }
  };
 
  return (

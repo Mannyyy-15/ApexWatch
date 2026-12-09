@@ -11,6 +11,14 @@ import pkg from '../../package.json';
 
 const AppContext = createContext(undefined);
 
+/**
+ * A profile only counts as onboarded when it actually has preferences. Older
+ * builds wrote `hasOnboarded: true` without ever asking, which is why a new
+ * user could land straight on Home and never see the genre/language picker.
+ */
+export const needsOnboarding = (profile) =>
+  !(profile?.hasOnboarded === true && (profile?.preferredGenres?.length || 0) >= 3);
+
 const AVATARS = [
  'https://api.dicebear.com/7.x/avataaars/svg?seed=Felix',
  'https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka',
@@ -23,7 +31,7 @@ const AVATARS = [
 const getRandomAvatar = () => AVATARS[Math.floor(Math.random() * AVATARS.length)];
 
 export function AppProvider({ children }) {
- const [currentView, setCurrentView] = useState('home');
+ const [currentView, setCurrentView] = useState('boot');
  const [activeMovieId, setActiveMovieId] = useState(null);
  const [activeMediaType, setActiveMediaType] = useState('movie');
  const [exploreCategory, setExploreCategory] = useState(null); // { type: 'language' | 'genre', item: object }
@@ -47,10 +55,7 @@ export function AppProvider({ children }) {
  const saved = localStorage.getItem('apexwatch_cached_watchlist');
  return saved ? JSON.parse(saved) : [];
  });
- const [movieRows, setMovieRows] = useState(() => {
- const saved = localStorage.getItem('apexwatch_cached_movie_rows');
- return saved ? JSON.parse(saved) : [];
- }); // Global cache for Home content
+ const [movieRows, setMovieRows] = useState([]); // In-memory home cache (never serialized: it is megabytes)
  const [cachedDetails, setCachedDetails] = useState({}); // Global cache for Movie Details
  const [categoryCache, setCategoryCache] = useState({}); // Cache for Movies, TV, Anime tabs
  const [discoverCache, setDiscoverCache] = useState(null); // Cache for Discover tab
@@ -79,8 +84,8 @@ export function AppProvider({ children }) {
  const goBack = () => {
  const stack = viewHistoryRef.current;
  if (stack.length <= 1) {
- // Already at root — exit app on Android
- CapApp.exitApp();
+ // Root view: only a native app has somewhere to exit to.
+ if (Capacitor.isNativePlatform()) CapApp.exitApp();
  return;
  }
  // Pop the current view off the stack
@@ -133,6 +138,7 @@ export function AppProvider({ children }) {
  }, []);
 
  useEffect(() => {
+ let profilesUnsub = null;
  const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
  if (currentUser) {
  // Cache user basic info
@@ -167,32 +173,42 @@ export function AppProvider({ children }) {
  setProfiles([profile]);
  setActiveProfile(profile);
  localStorage.setItem('apexwatch_cached_profile', JSON.stringify(profile));
- setCurrentView('onboarding'); 
+ // A brand-new account has exactly one profile, so the picker would be a
+ // one-item screen. Skip it and ask for tastes instead.
+ sessionStorage.setItem('apexwatch_profile_chosen_session', 'true');
+ setCurrentView('onboarding');
  } else {
  setUserData(userDoc.data());
  // Fetch Profiles
  const profilesRef = collection(db, 'users', currentUser.uid, 'profiles');
  const q = query(profilesRef);
-        onSnapshot(q, (snapshot) => {
+ let firstProfileSnapshot = true;
+        profilesUnsub?.();
+        profilesUnsub = onSnapshot(q, (snapshot) => {
           const profs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
           setProfiles(profs);
-          // Persistent Profile Logic
           const savedProfileId = localStorage.getItem(`apexwatch_profile_${currentUser.uid}`);
           const savedProfile = profs.find(p => p.id === savedProfileId);
-          const hasChosenProfileThisSession = sessionStorage.getItem('apexwatch_profile_chosen_session');
+          if (savedProfile) setActiveProfile(prev => prev || savedProfile);
 
-          if (savedProfile && !activeProfile) {
-            setActiveProfile(savedProfile);
-            localStorage.setItem('apexwatch_cached_profile', JSON.stringify(savedProfile));
-          }
-
-          if (profs.length > 0 && currentView !== 'onboarding' && currentView !== 'auth') {
-            if (!hasChosenProfileThisSession) {
+          // Only the first snapshot picks the screen. Later ones (a profile
+          // edit, a watchlist write) must not yank the user out of a player.
+          if (firstProfileSnapshot) {
+            firstProfileSnapshot = false;
+            const alreadyChosen = sessionStorage.getItem('apexwatch_profile_chosen_session') === 'true';
+            if (alreadyChosen && savedProfile) {
+              setCurrentView(needsOnboarding(savedProfile) ? 'onboarding' : 'home');
+            } else {
               setCurrentView('profiles');
             }
           }
         }, (error) => {
           console.warn('[AppContext] Profiles snapshot error suppressed:', error);
+          // Offline or a rules denial must not leave the app on the boot screen.
+          if (firstProfileSnapshot) {
+            firstProfileSnapshot = false;
+            setCurrentView('home');
+          }
         });
  }
  } else {
@@ -203,11 +219,23 @@ export function AppProvider({ children }) {
  localStorage.removeItem('apexwatch_cached_user');
  localStorage.removeItem('apexwatch_cached_profile');
  localStorage.removeItem('apexwatch_cached_watchlist');
+ sessionStorage.removeItem('apexwatch_profile_chosen_session');
+ setCurrentView('auth');
  }
  setLoadingAuth(false);
  });
- return () => unsubscribe();
+ return () => { unsubscribe(); profilesUnsub?.(); };
  }, []); // Removed activeProfile dependency to prevent infinite loops
+
+ // Watchdog: auth or a profile read that hangs (offline, Firestore rules) must
+ // never leave a black boot screen.
+ useEffect(() => {
+   if (currentView !== 'boot') return;
+   const t = setTimeout(() => {
+     setCurrentView(localStorage.getItem('apexwatch_cached_user') ? 'home' : 'auth');
+   }, 5000);
+   return () => clearTimeout(t);
+ }, [currentView]);
 
  // Persist active profile changes
  useEffect(() => {
@@ -217,12 +245,11 @@ export function AppProvider({ children }) {
  }
  }, [activeProfile, user]);
 
- // Cache movie rows for instant re-hydration
+ // Movie rows stay in memory only. They were previously stringified to
+ // localStorage (2-5 MB) and parsed at boot, which froze the first frame.
  useEffect(() => {
- if (movieRows.length > 0) {
- localStorage.setItem('apexwatch_cached_movie_rows', JSON.stringify(movieRows));
- }
- }, [movieRows]);
+ localStorage.removeItem('apexwatch_cached_movie_rows');
+ }, []);
 
  // Cache watchlist changes
  useEffect(() => {

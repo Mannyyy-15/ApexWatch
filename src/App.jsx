@@ -17,6 +17,8 @@ import { CategoryView } from './components/CategoryView';
 import { ProfileLibrary } from './components/ProfileLibrary';
 import { CategoryExplore } from './components/CategoryExplore';
 import { Browse } from './components/Browse';
+import { TmdbSetup } from './components/TmdbSetup';
+import { hasTmdbCredentials } from './utils/tmdb';
 
 const MovieDetails = lazy(() => import('./components/MovieDetails').then(m => ({ default: m.MovieDetails })));
 const VideoPlayer = lazy(() => import('./components/VideoPlayer').then(m => ({ default: m.VideoPlayer })));
@@ -240,7 +242,7 @@ function MainLayout() {
 
   return (
     <div className="bg-black min-h-screen text-white font-sans selection:bg-white selection:text-black overflow-hidden relative">
-      {currentView !== 'auth' && currentView !== 'onboarding' && currentView !== 'profiles' && currentView !== 'details' && currentView !== 'player' && <NavigationIsland />}
+      {currentView !== 'boot' && currentView !== 'auth' && currentView !== 'onboarding' && currentView !== 'profiles' && currentView !== 'details' && currentView !== 'player' && <NavigationIsland />}
       
       <main ref={scrollContainerRef} className="w-full h-screen overflow-y-auto overflow-x-hidden hide-scrollbar pb-24 md:pb-0 md:pl-[120px] relative">
         <Suspense fallback={null}>
@@ -454,7 +456,8 @@ export default function App() {
  };
  }, []);
 
- return (<AppProvider>
- <MainLayout />
+ return (
+ <AppProvider>
+ {hasTmdbCredentials ? <MainLayout /> : <TmdbSetup />}
  </AppProvider>);
 }
