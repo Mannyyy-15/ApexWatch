@@ -1,19 +1,30 @@
-import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
+import globals from 'globals';
+import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
   {
-    ignores: [
-      'dist/**/*',
-      'android/**/*',
-      'ios/**/*',
-      'mobile/**/*',
-      'temp/**/*',
-      'temp_zip/**/*',
-      'test_*/**/*',
-      'node_modules/**/*',
-      'scripts/**/*'
-    ]
+    ignores: ['dist/**', 'node_modules/**', 'android/**', 'ios/**', 'src-tauri/**', '*.config.js', 'scripts/**']
   },
-  firebaseRulesPlugin.configs['flat/recommended']
+  {
+    files: ['**/*.{js,jsx}'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: {
+        ...globals.browser,
+        ...globals.node
+      },
+      parserOptions: {
+        ecmaFeatures: { jsx: true }
+      }
+    },
+    plugins: {
+      'react-hooks': reactHooks
+    },
+    rules: {
+      'no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      'no-undef': 'error',
+      'react-hooks/exhaustive-deps': 'warn'
+    }
+  }
 ];
-

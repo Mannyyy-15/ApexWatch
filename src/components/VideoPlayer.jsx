@@ -456,20 +456,21 @@ export function VideoPlayer() {
               setTimeout(() => setShowResumeToast(false), 10000);
             }
             
-            // Save to history
-            await firestoreService.saveWatchProgress(user.uid, activeProfile.id, formatted.id, {
-              progressSeconds: progress?.progressSeconds || 0,
-              durationSeconds: progress?.durationSeconds || 0,
-              completed: progress?.completed || false,
-              contentType: formatted.type,
-              title: formatted.title,
-              poster: formatted.poster,
-              backdrop: formatted.backdrop,
-              year: formatted.year,
-              season: activeSeason,
-              episode: activeEpisode,
-              genres: formatted.tags || []
-            });
+            try {
+              await firestoreService.saveWatchProgress(user.uid, activeProfile.id, formatted.id, {
+                progressSeconds: progress?.progressSeconds || 0,
+                durationSeconds: progress?.durationSeconds || 0,
+                completed: progress?.completed || false,
+                contentType: formatted.type,
+                title: formatted.title,
+                poster: formatted.poster,
+                backdrop: formatted.backdrop,
+                year: formatted.year,
+                season: activeSeason,
+                episode: activeEpisode,
+                genres: formatted.tags || []
+              });
+            } catch (_) { /* queued/handled internally */ }
           } catch (progressErr) {
             console.warn('Progress load warning (fallback to local):', progressErr);
           }
@@ -527,7 +528,6 @@ export function VideoPlayer() {
               }
             }
 
-            // Save watch progress at most once every 15 seconds or when paused
             if (currentTime !== undefined && (Math.abs(currentTime - lastSavedTimeRef.current) >= 15 || eventName === 'pause')) {
               lastSavedTimeRef.current = currentTime;
               firestoreService.saveWatchProgress(user.uid, activeProfile.id, movie.id, {
@@ -542,6 +542,10 @@ export function VideoPlayer() {
                 season: activeSeason,
                 episode: activeEpisode,
                 genres: movie.tags || []
+              }).then((res) => {
+                if (res && res.ok === false && res.queued) {
+                  console.debug('[VideoPlayer] progress queued for sync');
+                }
               }).catch(() => {});
             }
           }

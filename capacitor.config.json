@@ -19,6 +19,27 @@
     }
   },
   "server": {
-    "allowNavigation": ["*"]
+    "allowNavigation": [
+      "vidlink.pro",
+      "*.vidlink.pro",
+      "autoembed.co",
+      "*.autoembed.co",
+      "vidsrc.sh",
+      "*.vidsrc.sh",
+      "vidsrc.pm",
+      "*.vidsrc.pm",
+      "vidfast.pro",
+      "*.vidfast.pro",
+      "2embed.cc",
+      "*.2embed.cc",
+      "www.youtube.com",
+      "youtube.com",
+      "*.youtube.com",
+      "archive.org",
+      "*.archive.org",
+      "player.archive.org",
+      "image.tmdb.org",
+      "api.themoviedb.org"
+    ]
   }
 }

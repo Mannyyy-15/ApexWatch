@@ -155,13 +155,21 @@ export function MovieDetails() {
  if (!activeProfile || !movie) return;
  try {
  if (inWatchlist) {
- await firestoreService.removeFromWatchlist(user.uid, activeProfile.id, movie.id);
+ const res = await firestoreService.removeFromWatchlist(user.uid, activeProfile.id, movie.id);
+ if (res && res.ok === false && !res.queued) {
+ console.warn('Watchlist remove failed (not synced):', res.error);
+ }
  setInWatchlist(false);
  } else {
- await firestoreService.addToWatchlist(user.uid, activeProfile.id, movie.id, movie.type);
+ const res = await firestoreService.addToWatchlist(user.uid, activeProfile.id, movie.id, movie.type);
+ if (res && res.ok === false && !res.queued) {
+ console.warn('Watchlist add failed (not synced):', res.error);
+ }
  setInWatchlist(true);
  }
- } catch (error) { console.error('Error toggling watchlist:', error); }
+ } catch (error) {
+ console.error('Error toggling watchlist:', error);
+ }
  };
 
  const isDownloaded = movie ? downloads.some(d => d.id === movie.id) : false;

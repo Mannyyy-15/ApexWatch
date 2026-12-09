@@ -105,7 +105,12 @@ export function ProfileLibrary() {
 
  const removeFromWatchlist = async (e, id) => {
  e.stopPropagation();
- await firestoreService.removeFromWatchlist(user.uid, activeProfile.id, id);
+ try {
+ const res = await firestoreService.removeFromWatchlist(user.uid, activeProfile.id, id);
+ if (res && res.ok === false && !res.queued) console.warn('Watchlist remove failed (not synced):', res?.error);
+ } catch (err) {
+ console.warn('Watchlist remove error:', err);
+ }
  setWatchlist(prev => prev.filter(m => m.id !== id));
  };
 

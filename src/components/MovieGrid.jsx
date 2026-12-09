@@ -322,8 +322,9 @@ export function MovieGrid() {
  const handleRemoveHistory = async (contentId) => {
  if (!user || !activeProfile) return;
  try {
- await firestoreService.removeWatchProgress(user.uid, activeProfile.id, contentId);
- loadContent(); // Refresh grid
+ const res = await firestoreService.removeWatchProgress(user.uid, activeProfile.id, contentId);
+ if (res && res.ok === false && !res.queued) console.warn('Remove history failed (not synced):', res?.error);
+ loadContent();
  } catch (error) {
  console.error('Error removing history:', error);
  }

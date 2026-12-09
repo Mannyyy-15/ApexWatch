@@ -36,41 +36,64 @@ service cloud.firestore {
              data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
              data.subscriptionPlan in ['free', 'basic', 'premium'] &&
              data.role in ['user', 'admin'] &&
-             data.createdAt is number &&
-             data.updatedAt is number;
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
     }
 
     function isValidProfile(data) {
       let optionalPin = 'pin' in data ? 1 : 0;
       let optionalLanguage = 'preferredLanguage' in data ? 1 : 0;
+      let optionalOnboarded = 'hasOnboarded' in data ? 1 : 0;
+      let optionalGenres = 'preferredGenres' in data ? 1 : 0;
+      let optionalLanguagesPref = 'preferredLanguages' in data ? 1 : 0;
       return data.keys().hasAll(['name', 'avatarUrl', 'isKid', 'createdAt', 'updatedAt']) &&
-             data.keys().size() == 5 + optionalPin + optionalLanguage &&
+             data.keys().size() == 5 + optionalPin + optionalLanguage + optionalOnboarded + optionalGenres + optionalLanguagesPref &&
              data.name is string && data.name.size() > 0 && data.name.size() <= 50 &&
              data.avatarUrl is string && data.avatarUrl.size() <= 1000 &&
              data.isKid is bool &&
-             data.createdAt is number &&
-             data.updatedAt is number &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
              (!('pin' in data) || (data.pin is string && data.pin.size() <= 10)) &&
-             (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage.size() <= 20));
+             (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage.size() <= 20)) &&
+             (!('hasOnboarded' in data) || (data.hasOnboarded is bool)) &&
+             (!('preferredGenres' in data) || (data.preferredGenres is list && data.preferredGenres.size() <= 50 && (data.preferredGenres.size() == 0 || data.preferredGenres[0] is string))) &&
+             (!('preferredLanguages' in data) || (data.preferredLanguages is list && data.preferredLanguages.size() <= 20 && (data.preferredLanguages.size() == 0 || data.preferredLanguages[0] is string)));
     }
 
     function isValidWatchProgress(data) {
+      let extras = 0;
+      if ('title' in data) extras = extras + 1;
+      if ('poster' in data) extras = extras + 1;
+      if ('backdrop' in data) extras = extras + 1;
+      if ('year' in data) extras = extras + 1;
+      if ('season' in data) extras = extras + 1;
+      if ('episode' in data) extras = extras + 1;
+      if ('genres' in data) extras = extras + 1;
+      if ('progress' in data) extras = extras + 1;
       return data.keys().hasAll(['contentId', 'contentType', 'progressSeconds', 'durationSeconds', 'completed', 'updatedAt']) &&
-             data.keys().size() == 6 &&
+             data.keys().size() == 6 + extras &&
              data.contentId is string && data.contentId.size() > 0 && data.contentId.size() <= 128 &&
-             data.contentType in ['movie', 'episode'] &&
-             data.progressSeconds is number &&
-             data.durationSeconds is number &&
+             data.contentType in ['movie', 'episode', 'tv', 'series', 'archive'] &&
+             data.progressSeconds is number && data.progressSeconds >= 0 &&
+             data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 864000 &&
              data.completed is bool &&
-             data.updatedAt is number;
+             data.updatedAt is timestamp &&
+             (!('title' in data) || (data.title is string && data.title.size() <= 300)) &&
+             (!('poster' in data) || data.poster == null || (data.poster is string && data.poster.size() <= 2000)) &&
+             (!('backdrop' in data) || data.backdrop == null || (data.backdrop is string && data.backdrop.size() <= 2000)) &&
+             (!('year' in data) || data.year == null || data.year is number || data.year is string) &&
+             (!('season' in data) || data.season == null || data.season is number) &&
+             (!('episode' in data) || data.episode == null || data.episode is number) &&
+             (!('genres' in data) || (data.genres is list && data.genres.size() <= 30)) &&
+             (!('progress' in data) || data.progress is number);
     }
 
     function isValidListItem(data) {
       return data.keys().hasAll(['contentId', 'contentType', 'addedAt']) &&
              data.keys().size() == 3 &&
              data.contentId is string && data.contentId.size() > 0 && data.contentId.size() <= 128 &&
-             data.contentType in ['movie', 'series'] &&
-             data.addedAt is number;
+             data.contentType in ['movie', 'series', 'archive'] &&
+             data.addedAt is timestamp;
     }
 
     function isValidContent(data) {
@@ -146,12 +169,12 @@ service cloud.firestore {
                     incoming().createdAt == request.time &&
                     incoming().updatedAt == request.time;
                     
-      allow update: if isSignedIn() && request.auth.uid == userId && isValidUser(incoming()) &&
-                    incoming().email == existing().email &&
-                    incoming().createdAt == existing().createdAt &&
-                    incoming().updatedAt == request.time &&
-                    (incoming().diff(existing()).affectedKeys().hasOnly(['subscriptionPlan', 'updatedAt'])) ||
-                    hasAdminAccess();
+      allow update: if hasAdminAccess() ||
+                    (isSignedIn() && request.auth.uid == userId && isValidUser(incoming()) &&
+                     incoming().email == existing().email &&
+                     incoming().createdAt == existing().createdAt &&
+                     incoming().updatedAt == request.time &&
+                     incoming().diff(existing()).affectedKeys().hasOnly(['subscriptionPlan', 'updatedAt']));
                     
       allow delete: if hasAdminAccess();
 
@@ -166,7 +189,10 @@ service cloud.firestore {
         allow update: if isSignedIn() && request.auth.uid == userId && isValidProfile(incoming()) &&
                       incoming().createdAt == existing().createdAt &&
                       incoming().updatedAt == request.time &&
-                      incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatarUrl', 'isKid', 'pin', 'preferredLanguage', 'updatedAt']);
+                      incoming().diff(existing()).affectedKeys().hasOnly([
+                        'name', 'avatarUrl', 'isKid', 'pin', 'preferredLanguage',
+                        'hasOnboarded', 'preferredGenres', 'preferredLanguages', 'updatedAt'
+                      ]);
                       
         allow delete: if isSignedIn() && (request.auth.uid == userId || hasAdminAccess());
 

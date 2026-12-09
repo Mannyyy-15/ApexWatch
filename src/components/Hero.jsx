@@ -125,10 +125,12 @@ export function Hero() {
 
     try {
       if (inWatchlist) {
-        await firestoreService.removeFromWatchlist(user.uid, activeProfile.id, heroMovie.id);
+        const res = await firestoreService.removeFromWatchlist(user.uid, activeProfile.id, heroMovie.id);
+        if (res && res.ok === false && !res.queued) console.warn('Watchlist remove failed (not synced):', res.error);
         setInWatchlist(false);
       } else {
-        await firestoreService.addToWatchlist(user.uid, activeProfile.id, heroMovie.id, heroMovie.type);
+        const res = await firestoreService.addToWatchlist(user.uid, activeProfile.id, heroMovie.id, heroMovie.type);
+        if (res && res.ok === false && !res.queued) console.warn('Watchlist add failed (not synced):', res.error);
         setInWatchlist(true);
       }
     } catch (error) {

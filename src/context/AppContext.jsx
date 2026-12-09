@@ -134,8 +134,7 @@ export function AppProvider({ children }) {
  return () => {
  if (backListener) backListener.remove();
  };
- // eslint-disable-next-line react-hooks/exhaustive-deps
- }, []);
+  }, []);
 
  useEffect(() => {
  let profilesUnsub = null;
@@ -156,27 +155,31 @@ export function AppProvider({ children }) {
  const userDoc = await getDoc(userDocRef);
 
  if (!userDoc.exists()) {
- // Initialize new user
- const newUserData = {
- email: currentUser.email,
- createdAt: new Date().toISOString(),
- subscriptionPlan: 'free'
- };
- await setDoc(userDocRef, newUserData);
- setUserData(newUserData);
-
- // Create first profile
- const name = currentUser.displayName || currentUser.email.split('@')[0];
- const avatarUrl = currentUser.photoURL || getRandomAvatar();
- const profile = await firestoreService.createNewProfile(currentUser.uid, name, false, avatarUrl);
+   try {
+     const newUserData = {
+       email: currentUser.email,
+       createdAt: new Date().toISOString(),
+       subscriptionPlan: 'free'
+     };
+     await setDoc(userDocRef, newUserData);
+     setUserData(newUserData);
  
- setProfiles([profile]);
- setActiveProfile(profile);
- localStorage.setItem('apexwatch_cached_profile', JSON.stringify(profile));
- // A brand-new account has exactly one profile, so the picker would be a
- // one-item screen. Skip it and ask for tastes instead.
- sessionStorage.setItem('apexwatch_profile_chosen_session', 'true');
- setCurrentView('onboarding');
+     const name = currentUser.displayName || currentUser.email.split('@')[0];
+     const avatarUrl = currentUser.photoURL || getRandomAvatar();
+     const profile = await firestoreService.createNewProfile(currentUser.uid, name, false, avatarUrl);
+     setProfiles([profile]);
+     setActiveProfile(profile);
+     localStorage.setItem('apexwatch_cached_profile', JSON.stringify(profile));
+     sessionStorage.setItem('apexwatch_profile_chosen_session', 'true');
+     setCurrentView('onboarding');
+   } catch (err) {
+     console.error('[AppContext] Failed to initialize new user/profile:', err);
+     setProfiles([]);
+     setActiveProfile(null);
+     localStorage.removeItem('apexwatch_cached_profile');
+     sessionStorage.setItem('apexwatch_profile_chosen_session', 'true');
+     setCurrentView('profiles');
+   }
  } else {
  setUserData(userDoc.data());
  // Fetch Profiles
@@ -546,11 +549,15 @@ export function AppProvider({ children }) {
         addedAt: Date.now()
       };
       if (user && activeProfile) {
-        await firestoreService.addToWatchlist(user.uid, activeProfile.id, movieId, movie.type || 'movie').catch(() => {});
+        const res = await firestoreService.addToWatchlist(user.uid, activeProfile.id, movieId, movie.type || 'movie');
+        if (res && res.ok === false) {
+          // queued or failed: still keep local optimistic state for UX, but warn
+          if (!res.queued) console.warn('Watchlist add failed (not synced)');
+        }
       }
       setWatchlist(prev => {
         const updated = [...prev, watchlistItem];
-        localStorage.setItem('apexwatch_cached_watchlist', JSON.stringify(updated));
+        try { localStorage.setItem('apexwatch_cached_watchlist', JSON.stringify(updated)); } catch { /* ignore */ }
         return updated;
       });
     }

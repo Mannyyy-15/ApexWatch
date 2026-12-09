@@ -5,7 +5,7 @@ import { useAppContext } from '../context/AppContext';
 import { firestoreService } from '../utils/firestore';
 
 const GENRES = [
- 'Action', 'Sci-Fi', 'Horror', 'Comedy', 'Drama', 'Thriller', 
+ 'Action', 'Sci-Fi', 'Horror', 'Comedy', 'Drama', 'Thriller',
  'Animation', 'Documentary', 'Fantasy', 'Romance', 'Mystery', 'Crime'
 ];
 
@@ -17,6 +17,8 @@ export function Onboarding() {
  const { setCurrentView, activeProfile, user, setActiveProfile, setProfiles } = useAppContext();
  const [selectedGenres, setSelectedGenres] = useState([]);
  const [selectedLanguages, setSelectedLanguages] = useState(['English']);
+ const [isLoading, setIsLoading] = useState(false);
+ const [error, setError] = useState(null);
 
  const toggleGenre = (genre) => {
  if (selectedGenres.includes(genre)) {
@@ -37,20 +39,38 @@ export function Onboarding() {
  };
 
  const handleComplete = async () => {
- if (!activeProfile || !user) return;
+ if (!activeProfile || !user) {
+ setError('No active profile. Please select a profile first.');
+ return;
+ }
+ if (selectedGenres.length < 3) {
+ setError('Please select at least 3 genres.');
+ return;
+ }
+ setIsLoading(true);
+ setError(null);
 
  const preferences = {
  hasOnboarded: true,
  preferredGenres: selectedGenres,
  preferredLanguages: selectedLanguages
  };
-
- // Local state first: the feed is built from activeProfile, and a failed
- // write (offline, mock user) must not trap the user on this screen.
  const updated = { ...activeProfile, ...preferences };
  setActiveProfile(updated);
  setProfiles(prev => prev.map(p => (p.id === updated.id ? updated : p)));
- firestoreService.updateUserProfile(user.uid, activeProfile.id, preferences).catch(() => {});
+
+ try {
+ const uid = user?.uid;
+ if (uid && uid !== 'mock-user' && firestoreService) {
+ const res = await firestoreService.updateUserProfile(uid, activeProfile.id, preferences);
+ if (!res?.ok) {
+ setError(res?.queued ? 'Saved locally; will sync when back online.' : 'Saved on this device. Cloud sync failed.');
+ }
+ }
+ } catch (e) {
+ setError('Saved on this device. Cloud sync failed.');
+ }
+ setIsLoading(false);
  setCurrentView('home');
  };
 
