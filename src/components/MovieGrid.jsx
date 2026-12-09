@@ -142,6 +142,24 @@ export function MovieGrid() {
         });
       }
 
+      if (activeProfile?.preferredLanguages?.length > 0) {
+        const languageCodes = {
+          'English': 'en', 'Spanish': 'es', 'French': 'fr', 'Japanese': 'ja',
+          'Korean': 'ko', 'Hindi': 'hi', 'German': 'de'
+        };
+        // Two languages is enough for a row; more would flood the feed with
+        // overlapping requests.
+        activeProfile.preferredLanguages.slice(0, 2).forEach(langName => {
+          const code = languageCodes[langName];
+          if (code) {
+            personalizedRows.push({
+              title: `🌍 Top ${langName} Picks for You`,
+              fetch: () => tmdb.fetchDiscover('movie', { with_original_language: code, sort_by: 'popularity.desc' })
+            });
+          }
+        });
+      }
+
       const priorityRows = baseRows.slice(0, 6);
       // Smart interleaving: personalized → indian → genres → global → vibes → volume
       const secondaryRows = [

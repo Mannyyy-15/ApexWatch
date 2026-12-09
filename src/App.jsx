@@ -242,7 +242,7 @@ function MainLayout() {
 
   return (
     <div className="bg-black min-h-screen text-white font-sans selection:bg-white selection:text-black overflow-hidden relative">
-      {currentView !== 'auth' && currentView !== 'onboarding' && currentView !== 'profiles' && currentView !== 'details' && currentView !== 'player' && <NavigationIsland />}
+      {currentView !== 'boot' && currentView !== 'auth' && currentView !== 'onboarding' && currentView !== 'profiles' && currentView !== 'details' && currentView !== 'player' && <NavigationIsland />}
       
       <main ref={scrollContainerRef} className="w-full h-screen overflow-y-auto overflow-x-hidden hide-scrollbar pb-24 md:pb-0 md:pl-[120px] relative">
         <Suspense fallback={null}>
