@@ -8,6 +8,11 @@ import { CardStack } from './CardStack';
 import { CategoryRow } from './CategoryRow';
 import { firestoreService } from '../utils/firestore';
 import { Virtuoso } from 'react-virtuoso';
+import { fetchFreeMovies } from '../utils/archive';
+
+// The home screen fires ~40 TMDB requests. Keep the result in the context cache
+// and skip the refetch when the user comes back, so navigation stays instant.
+let lastLoadedProfile = null;
 
 export function MovieGrid() {
  const { activeProfile, user, setActiveMovieId, setActiveMediaType, setCurrentView, watchlist, movieRows, setMovieRows, setActiveSeason, setActiveEpisode } = useAppContext();
@@ -162,15 +167,23 @@ export function MovieGrid() {
       }
 
       // Priority Batch Fetch
-      const priorityResults = await Promise.all(
-        priorityRows.map(async (row) => ({
-          title: row.title,
-          movies: (await row.fetch()).map(tmdb.formatMovie).filter(Boolean)
-        }))
-      );
+      const [priorityResults, archiveMovies] = await Promise.all([
+        Promise.all(
+          priorityRows.map(async (row) => ({
+            title: row.title,
+            movies: (await row.fetch()).map(tmdb.formatMovie).filter(Boolean)
+          }))
+        ),
+        // Legal, always-available tier. Independent of TMDB, so it still shows
+        // up if the catalog is slow or the key is missing a row.
+        fetchFreeMovies(1, 18).catch(() => []),
+      ]);
 
       // Build initial rows structure
       const initialFinalRows = priorityResults.filter(r => r.movies.length > 0);
+      if (archiveMovies.length > 0) {
+        initialFinalRows.push({ title: 'Free to Watch', movies: archiveMovies, isArchive: true });
+      }
       if (history.length > 0) {
         const historyMovies = history.map(item => {
           let p = item.progress || 0;
@@ -299,8 +312,12 @@ export function MovieGrid() {
  };
 
  useEffect(() => {
+ const profileId = activeProfile?.id || null;
+ // Rows already cached for this profile: returning to Home must not refetch.
+ if (movieRows.length > 0 && lastLoadedProfile === profileId) return;
+ lastLoadedProfile = profileId;
  loadContent();
- }, [activeProfile?.id]); // Refresh if profile changes, but run at least once on mount
+ }, [activeProfile?.id]); // Refresh if profile changes, but at most once per profile session
 
 
 
@@ -346,6 +363,24 @@ export function MovieGrid() {
                   setActiveMovieId(id);
                   setActiveMediaType(type || 'movie');
                   setCurrentView('details');
+                }}
+              />
+            </div>
+          );
+        }
+
+        if (row.isArchive) {
+          return (
+            <div key={`archive-${idx}`} className={itemClass}>
+              <MovieRow
+                title={row.title}
+                movies={row.movies}
+                onMovieClick={(id) => {
+                  // Archive titles carry their own metadata and MP4 files, so
+                  // there is no TMDB detail page to visit.
+                  setActiveMovieId(id);
+                  setActiveMediaType('archive');
+                  setCurrentView('player');
                 }}
               />
             </div>

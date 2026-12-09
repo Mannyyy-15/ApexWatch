@@ -17,6 +17,8 @@ import { CategoryView } from './components/CategoryView';
 import { ProfileLibrary } from './components/ProfileLibrary';
 import { CategoryExplore } from './components/CategoryExplore';
 import { Browse } from './components/Browse';
+import { TmdbSetup } from './components/TmdbSetup';
+import { hasTmdbCredentials } from './utils/tmdb';
 
 const MovieDetails = lazy(() => import('./components/MovieDetails').then(m => ({ default: m.MovieDetails })));
 const VideoPlayer = lazy(() => import('./components/VideoPlayer').then(m => ({ default: m.VideoPlayer })));
@@ -454,7 +456,8 @@ export default function App() {
  };
  }, []);
 
- return (<AppProvider>
- <MainLayout />
+ return (
+ <AppProvider>
+ {hasTmdbCredentials ? <MainLayout /> : <TmdbSetup />}
  </AppProvider>);
 }

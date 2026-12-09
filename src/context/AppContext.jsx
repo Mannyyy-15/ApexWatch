@@ -47,10 +47,7 @@ export function AppProvider({ children }) {
  const saved = localStorage.getItem('apexwatch_cached_watchlist');
  return saved ? JSON.parse(saved) : [];
  });
- const [movieRows, setMovieRows] = useState(() => {
- const saved = localStorage.getItem('apexwatch_cached_movie_rows');
- return saved ? JSON.parse(saved) : [];
- }); // Global cache for Home content
+ const [movieRows, setMovieRows] = useState([]); // In-memory home cache (never serialized: it is megabytes)
  const [cachedDetails, setCachedDetails] = useState({}); // Global cache for Movie Details
  const [categoryCache, setCategoryCache] = useState({}); // Cache for Movies, TV, Anime tabs
  const [discoverCache, setDiscoverCache] = useState(null); // Cache for Discover tab
@@ -79,8 +76,8 @@ export function AppProvider({ children }) {
  const goBack = () => {
  const stack = viewHistoryRef.current;
  if (stack.length <= 1) {
- // Already at root — exit app on Android
- CapApp.exitApp();
+ // Root view: only a native app has somewhere to exit to.
+ if (Capacitor.isNativePlatform()) CapApp.exitApp();
  return;
  }
  // Pop the current view off the stack
@@ -217,12 +214,11 @@ export function AppProvider({ children }) {
  }
  }, [activeProfile, user]);
 
- // Cache movie rows for instant re-hydration
+ // Movie rows stay in memory only. They were previously stringified to
+ // localStorage (2-5 MB) and parsed at boot, which froze the first frame.
  useEffect(() => {
- if (movieRows.length > 0) {
- localStorage.setItem('apexwatch_cached_movie_rows', JSON.stringify(movieRows));
- }
- }, [movieRows]);
+ localStorage.removeItem('apexwatch_cached_movie_rows');
+ }, []);
 
  // Cache watchlist changes
  useEffect(() => {
