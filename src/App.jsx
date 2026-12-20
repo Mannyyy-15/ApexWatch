@@ -413,7 +413,6 @@ function MainLayout() {
   </AnimatePresence>
   <AIMoodMatcherModal isOpen={showAIMoodModal} onClose={() => setShowAIMoodModal(false)} />
   <SurpriseMeModal isOpen={showSurpriseModal} onClose={() => setShowSurpriseModal(false)} />
-  <UpdaterModal />
   <TVReceiverOverlay />
   </Suspense>
   </div>);
@@ -459,5 +458,9 @@ export default function App() {
  return (
  <AppProvider>
  {hasTmdbCredentials ? <MainLayout /> : <TmdbSetup />}
+ {/* Rendered here so the setup screen can still install an OTA update */}
+ <Suspense fallback={null}>
+ <UpdaterModal />
+ </Suspense>
  </AppProvider>);
 }

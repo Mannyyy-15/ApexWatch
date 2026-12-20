@@ -33,6 +33,9 @@ jobs:
       run: npm ci || npm install
 
     - name: Build Web App
+      env:
+        VITE_TMDB_ACCESS_TOKEN: ${{ secrets.VITE_TMDB_ACCESS_TOKEN }}
+        VITE_TMDB_API_KEY: ${{ secrets.VITE_TMDB_API_KEY }}
       run: npm run build
 
     - name: Sync Capacitor
