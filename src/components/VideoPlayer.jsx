@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, Play, RotateCw, X, Server, Globe, Users, Subtitles, ListVideo, Cast, Zap, FastForward, Gauge, RefreshCw, WifiOff } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import { tmdb } from '../utils/tmdb';
-import { providersFor, getProvider, buildStreamUrl, getPreferredProviderId, rememberProvider } from '../config/streamProviders';
+import { providersFor, getProvider, buildStreamUrl, getPreferredProviderId, rememberProvider, parsePlayerEvent } from '../config/streamProviders';
 import { fetchTitle as fetchArchiveTitle } from '../utils/archive';
 import { useTVBackHandler } from '../hooks/useTV';
 import { firestoreService } from '../utils/firestore';
@@ -33,7 +33,7 @@ export function VideoPlayer() {
  const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth);
  const [savedProgress, setSavedProgress] = useState(null);
  const [showResumeToast, setShowResumeToast] = useState(false);
- const [selectedServer, setSelectedServer] = useState(() => getPreferredProviderId('movie'));
+ const [selectedServer, setSelectedServer] = useState(() => getPreferredProviderId(activeMediaType === 'tv' ? 'tv' : 'movie'));
  const [showServerMenu, setShowServerMenu] = useState(false);
  const [showCastModal, setShowCastModal] = useState(false);
  const [activeCastSession, setActiveCastSession] = useState(null);
@@ -284,9 +284,11 @@ export function VideoPlayer() {
   // How many times we silently moved the user to another host for this
   // episode. Reset per title, not per host, so the chain actually completes.
   const autoHopsRef = useRef(0);
-  // Any postMessage from the frame, or the browser losing focus to a click
-  // inside the frame, proves the host actually rendered a player.
-  const sawMessageRef = useRef(false);
+  // Real playback events (play / time) prove the host is actually playing.
+  // The browser losing focus to a click inside the frame only proves the user
+  // interacted with it. Random analytics messages prove nothing.
+  const playbackConfirmedRef = useRef(false);
+  const progressRef = useRef(0);
   const userEngagedRef = useRef(false);
 
   const advanceServer = useCallback(() => {
@@ -316,19 +318,25 @@ export function VideoPlayer() {
     // Archive titles play in a native <video>; there is no embed host to rotate.
     if (movie?.source === 'archive') return;
     setShowSlowPrompt(false);
-    sawMessageRef.current = false;
+    playbackConfirmedRef.current = false;
     userEngagedRef.current = false;
     if (watchdogTimerRef.current) clearTimeout(watchdogTimerRef.current);
 
     // Clicking into a cross-origin iframe blurs the parent window — that means
-    // the host drew something the user could click.
+    // the host drew something the user could click (Cinezo sends no events).
     const onBlur = () => { userEngagedRef.current = true; };
     window.addEventListener('blur', onBlur);
 
-    const grace = selectedServer === 'vidlink' ? 12000 : 20000;
+    const grace = selectedServer === 'cinezo' ? 25000 : 22000;
     watchdogTimerRef.current = setTimeout(() => {
-      if (localTime > 0 || sawMessageRef.current || userEngagedRef.current) return;
-      if (autoHopsRef.current < 3 && advanceServer()) {
+      // progressRef is used instead of localTime because this effect must not
+      // restart every time playback time changes.
+      if (progressRef.current > 0 || playbackConfirmedRef.current || userEngagedRef.current) return;
+      // Cinezo sends no postMessage events, so a playing iframe looks the same
+      // as a stuck one from here. Never yank the user off the verified primary
+      // host automatically — only offer the switch prompt.
+      const canAutoHop = selectedServer !== 'cinezo';
+      if (canAutoHop && autoHopsRef.current < 3 && advanceServer()) {
         autoHopsRef.current += 1;
       } else {
         setShowSlowPrompt(true);
@@ -349,7 +357,9 @@ export function VideoPlayer() {
 
   // Playback confirmed: remember this host and cancel the watchdog.
   useEffect(() => {
+    progressRef.current = localTime;
     if (localTime > 0) {
+      playbackConfirmedRef.current = true;
       setShowSlowPrompt(false);
       if (watchdogTimerRef.current) clearTimeout(watchdogTimerRef.current);
       if (selectedServer !== 'trailer') rememberProvider(selectedServer);
@@ -491,23 +501,38 @@ export function VideoPlayer() {
   const lastThrottleTimeRef = useRef(0);
 
   useEffect(() => {
-    if (!movie || !user || !activeProfile) return;
+    if (!movie) return;
 
     const handleMessage = (event) => {
       try {
-        if (iframeRef.current && event.source === iframeRef.current.contentWindow) {
-          sawMessageRef.current = true;
-        }
-        if (typeof event.data === 'string') {
-          let payload;
+        const fromPlayer = iframeRef.current && event.source === iframeRef.current.contentWindow;
+        let payload = event.data;
+        if (typeof payload === 'string') {
           try {
-            payload = JSON.parse(event.data);
+            payload = JSON.parse(payload);
           } catch (_) {
             return;
           }
-          if (payload && payload.type === 'PLAYER_EVENT') {
-            const { event: eventName, currentTime, duration: videoDuration } = payload.data || {};
-            const now = Date.now();
+        }
+        const evt = fromPlayer ? parsePlayerEvent(payload) : null;
+        if (evt) {
+          // A host that reports a dead source moves on immediately instead of
+          // making the user wait for the watchdog.
+          if (evt.kind === 'error') {
+            if (!playbackConfirmedRef.current && autoHopsRef.current < 3 && advanceServer()) {
+              autoHopsRef.current += 1;
+            }
+            return;
+          }
+
+          if (evt.kind === 'play' || evt.kind === 'time' || evt.kind === 'seek') {
+            playbackConfirmedRef.current = true;
+          }
+
+          const eventName = evt.kind === 'time' ? 'timeupdate' : evt.kind;
+          const currentTime = evt.currentTime;
+          const videoDuration = evt.duration;
+          const now = Date.now();
             
             // Throttle state update to at most once per 1.5s
             if (currentTime !== undefined && (now - lastThrottleTimeRef.current > 1500 || eventName === 'pause')) {
@@ -528,7 +553,7 @@ export function VideoPlayer() {
             }
 
             // Save watch progress at most once every 15 seconds or when paused
-            if (currentTime !== undefined && (Math.abs(currentTime - lastSavedTimeRef.current) >= 15 || eventName === 'pause')) {
+            if (user && activeProfile && currentTime !== undefined && (Math.abs(currentTime - lastSavedTimeRef.current) >= 15 || eventName === 'pause')) {
               lastSavedTimeRef.current = currentTime;
               firestoreService.saveWatchProgress(user.uid, activeProfile.id, movie.id, {
                 progressSeconds: currentTime || 0,
@@ -544,14 +569,13 @@ export function VideoPlayer() {
                 genres: movie.tags || []
               }).catch(() => {});
             }
-          }
         }
       } catch (_) {}
     };
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [movie?.id, user?.uid, activeProfile?.id, activeParty?.partyCode, isPartyHost, duration, activeSeason, activeEpisode]);
+  }, [movie?.id, user?.uid, activeProfile?.id, activeParty?.partyCode, isPartyHost, duration, activeSeason, activeEpisode, advanceServer]);
 
  // Host Watch Party Periodical Sync Effect
  useEffect(() => {

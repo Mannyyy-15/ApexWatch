@@ -312,7 +312,7 @@ class CastService {
       backdrop: mediaData.backdrop || '',
       season: mediaData.season || 1,
       episode: mediaData.episode || 1,
-      server: mediaData.server || 'vidlink',
+      server: mediaData.server || 'cinezo',
       currentTime: mediaData.currentTime || 0,
       duration: mediaData.duration || 0,
       isPlaying: true,

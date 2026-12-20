@@ -18,6 +18,29 @@ async function createZip() {
         return;
     }
 
+    // Update version.json first so the zip and dist carry the new version
+    const versionData = JSON.stringify({ 
+        latestVersion: pkg.version, 
+        updatedAt: new Date().toISOString(),
+        zipUrl: `https://apex-watch.vercel.app/update-${pkg.version}.zip`,
+        apkUrl: `https://github.com/Mannyyy-15/ApexWatch/releases/download/v${pkg.version}/ApexWatch.apk`
+    }, null, 2);
+
+    if (!fs.existsSync(publicDir)) {
+        fs.mkdirSync(publicDir, { recursive: true });
+    }
+    fs.writeFileSync(path.join(publicDir, 'version.json'), versionData);
+    fs.writeFileSync(path.join(distPath, 'version.json'), versionData);
+
+    // Clean old zips in public and dist
+    for (const dir of [publicDir, distPath]) {
+        for (const f of fs.readdirSync(dir)) {
+            if (f.startsWith('update-') && f.endsWith('.zip')) {
+                try { fs.unlinkSync(path.join(dir, f)); } catch (e) {}
+            }
+        }
+    }
+
     const zip = new JSZip();
 
     function addDirToZip(dirPath, currentZip) {
@@ -50,36 +73,10 @@ async function createZip() {
         }
     });
 
-    // Ensure public dir exists
-    if (!fs.existsSync(publicDir)) {
-        fs.mkdirSync(publicDir, { recursive: true });
-    }
-
-    // Clean old zips in public
-    const oldPublicFiles = fs.readdirSync(publicDir);
-    for (const f of oldPublicFiles) {
-        if (f.startsWith('update-') && f.endsWith('.zip')) {
-            try { fs.unlinkSync(path.join(publicDir, f)); } catch (e) {}
-        }
-    }
-
     // Write zip to public/ and dist/
     fs.writeFileSync(outPublicZip, content);
     try { fs.writeFileSync(outDistZip, content); } catch (e) {}
     console.log(`Successfully created ${outPublicZip} and ${outDistZip}`);
-
-    // Automatically update version.json in both public and dist
-    const versionData = JSON.stringify({ 
-        latestVersion: pkg.version, 
-        updatedAt: new Date().toISOString(),
-        zipUrl: `https://apex-watch.vercel.app/update-${pkg.version}.zip`,
-        apkUrl: `https://github.com/Mannyyy-15/ApexWatch/releases/download/v${pkg.version}/ApexWatch.apk`
-    }, null, 2);
-
-    fs.writeFileSync(path.join(publicDir, 'version.json'), versionData);
-    if (fs.existsSync(distPath)) {
-        fs.writeFileSync(path.join(distPath, 'version.json'), versionData);
-    }
     console.log(`Updated version.json to v${pkg.version} in public and dist`);
 }
 

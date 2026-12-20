@@ -190,15 +190,15 @@ export function CastRemoteControl({ castSession, onDisconnect }) {
               <div className="flex items-center gap-2 ml-auto">
                 <span className="text-[10px] text-white/40 font-bold uppercase tracking-wider">Server:</span>
                 <select
-                  value={sessionData.server || 'vidlink'}
+                  value={sessionData.server || 'cinezo'}
                   onChange={(e) => handleServerChange(e.target.value)}
                   className="bg-white/10 border border-white/15 rounded-lg px-2.5 py-1 text-xs text-white outline-none cursor-pointer"
                 >
-                  <option value="vidlink" className="bg-black">VidLink Pro 4K</option>
-                  <option value="vidsrc_sh" className="bg-black">VidSrc Primary</option>
-                  <option value="videasy" className="bg-black">Videasy Ultra</option>
-                  <option value="vidsrc_pm" className="bg-black">VidSrc PM</option>
-                  <option value="2embed" className="bg-black">2Embed Engine</option>
+                  <option value="cinezo" className="bg-black">Cinezo</option>
+                  <option value="bingeapi" className="bg-black">BingeAPI</option>
+                  <option value="vidsrc_pk" className="bg-black">VidSrc.pk</option>
+                  <option value="vidsrc_sh" className="bg-black">VidSrc</option>
+                  <option value="2embed" className="bg-black">2Embed</option>
                 </select>
               </div>
             </div>

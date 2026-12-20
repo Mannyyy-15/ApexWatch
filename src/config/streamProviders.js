@@ -1,20 +1,28 @@
 /**
  * Playback host registry — the single place that knows provider URLs.
  *
- * Order = failover order. Measured alive on 2026-12-09 (HTTP 200 + a real
- * player document for both /movie/550 and /tv/1399/1/1):
+ * Order = failover order. Checked in a real browser on 2026-12-20:
  *
- *   vidlink.pro     82 KB   ~1.2 s   has a postMessage bridge (progress sync)
- *   autoembed.co     4 KB   ~0.9 s   fastest shell
- *   vidsrc.sh       81 KB   ~2.0 s
- *   vidfast.pro    217 KB   ~1.9 s
- *   vidsrc.pm       69 KB   ~4.7 s
- *   2embed.cc        8 KB   ~1.8 s
+ *   cinezo           player.cinezo.live   plays movie 550 (Fight Club), 693134
+ *                    (Dune Part Two), 1291608 (Dhurandhar) and TV 1399/1/1
+ *                    (Game of Thrones). Video reaches readyState 4 in ~3 s.
+ *                    No bot gate. No postMessage events — the player saves
+ *                    its own resume position.
+ *   bingeapi         bingeapi.st         documented 12-server failover inside
+ *                    one iframe, no ads, sends play/time/error events.
+ *                    Cloudflare Turnstile can appear on VPN / datacenter IPs.
+ *   vidsrc_pk        embed.vidsrc.pk     HLS player, auto source. Blocked the
+ *                    stream on a datacenter IP in testing, so it sits below.
+ *   vidsrc_sh        vidsrc.sh           classic VidSrc, mirrors on vidsrc.me.
+ *   ２embed           2embed.cc           old standby, rate-limits hard.
+ *   trailer          YouTube             TMDB trailer, last resort.
  *
- * Removed because they stopped resolving:
- *   player.videasy.to / videasy.net, moviesapi.club, vidsrc.xyz
- * Removed because they are redirect shells, not players:
- *   vidsrc.net, embed.su, vidbinge.dev
+ * Removed on 2026-12-20 (tested dead or unusable):
+ *   vidlink.pro   player loaded a bogus h265 URL, never played
+ *   autoembed.co  bot challenge ("rotate the circle"), stream never started
+ *   vidfast.pro   Cloudflare 403 "you have been blocked"
+ *   vidsrc.buzz   403 Forbidden
+ *   vidsrc.pm     429 rate-limited, video stuck at readyState 0
  *
  * These are third-party aggregators: unlicensed, ad-supported and prone to
  * domain changes. Observed reality, not a promise. To replace a host, edit
@@ -22,54 +30,44 @@
  */
 export const STREAM_PROVIDERS = [
   {
-    id: 'vidlink',
-    label: 'VidLink',
+    id: 'cinezo',
+    label: 'Cinezo',
     quality: 'HD',
     supports: ['movie', 'tv'],
     build: ({ id, type, season, episode }) =>
       type === 'tv'
-        ? `https://vidlink.pro/tv/${id}/${season}/${episode}?primaryColor=E50914&autoplay=true`
-        : `https://vidlink.pro/movie/${id}?primaryColor=E50914&autoplay=true`,
+        ? `https://player.cinezo.live/embed/tv/${id}/${season}/${episode}?autoplay=true&primarycolor=E50914&poster=false&chromecast=true&servericon=true&setting=true&pip=true`
+        : `https://player.cinezo.live/embed/movie/${id}?autoplay=true&primarycolor=E50914&poster=false&chromecast=true&servericon=true&setting=true&pip=true`,
   },
   {
-    id: 'autoembed',
-    label: 'AutoEmbed',
+    id: 'bingeapi',
+    label: 'BingeAPI',
     quality: 'HD',
     supports: ['movie', 'tv'],
     build: ({ id, type, season, episode }) =>
       type === 'tv'
-        ? `https://autoembed.co/tv/tmdb/${id}-${season}-${episode}`
-        : `https://autoembed.co/movie/tmdb/${id}`,
+        ? `https://bingeapi.st/embed/tv/${id}/${season}/${episode}?color=E50914&autoplay=1&autonext=1&right_click=0`
+        : `https://bingeapi.st/embed/movie/${id}?color=E50914&autoplay=1&right_click=0`,
+  },
+  {
+    id: 'vidsrc_pk',
+    label: 'VidSrc.pk',
+    quality: 'HD',
+    supports: ['movie', 'tv'],
+    build: ({ id, type, season, episode }) =>
+      type === 'tv'
+        ? `https://embed.vidsrc.pk/tv/${id}/${season}/${episode}`
+        : `https://embed.vidsrc.pk/movies/${id}`,
   },
   {
     id: 'vidsrc_sh',
     label: 'VidSrc',
-    quality: 'HD',
+    quality: 'SD',
     supports: ['movie', 'tv'],
     build: ({ id, type, season, episode }) =>
       type === 'tv'
         ? `https://vidsrc.sh/embed/tv/${id}/${season}/${episode}`
         : `https://vidsrc.sh/embed/movie/${id}`,
-  },
-  {
-    id: 'vidfast',
-    label: 'VidFast',
-    quality: 'HD',
-    supports: ['movie', 'tv'],
-    build: ({ id, type, season, episode }) =>
-      type === 'tv'
-        ? `https://vidfast.pro/tv/${id}/${season}/${episode}?autoPlay=true`
-        : `https://vidfast.pro/movie/${id}?autoPlay=true`,
-  },
-  {
-    id: 'vidsrc_pm',
-    label: 'VidSrc Mirror',
-    quality: 'SD',
-    supports: ['movie', 'tv'],
-    build: ({ id, type, season, episode }) =>
-      type === 'tv'
-        ? `https://vidsrc.pm/embed/tv/${id}/${season}/${episode}`
-        : `https://vidsrc.pm/embed/movie/${id}`,
   },
   {
     id: '2embed',
@@ -97,8 +95,10 @@ export const STREAM_PROVIDERS = [
 
 const FALLBACK_ORDER = STREAM_PROVIDERS.filter((p) => p.id !== 'trailer').map((p) => p.id);
 
-export const providersFor = (type = 'movie') =>
-  STREAM_PROVIDERS.filter((p) => p.supports.includes(type));
+export const providersFor = (type = 'movie') => {
+  const wanted = type === 'tv' ? 'tv' : 'movie';
+  return STREAM_PROVIDERS.filter((p) => p.supports.includes(wanted));
+};
 
 export const getProvider = (id) =>
   STREAM_PROVIDERS.find((p) => p.id === id) || STREAM_PROVIDERS[0];
@@ -107,13 +107,19 @@ export const buildStreamUrl = (provider, movie, season = 1, episode = 1) => {
   if (!provider || !movie) return null;
   const id = movie.tmdbId || movie.id;
   if (!id) return null;
-  return provider.build({
+  const url = provider.build({
     id,
     type: movie.type || 'movie',
     season: season || 1,
     episode: episode || 1,
     trailerKey: movie.trailerKey,
   });
+  // A provider can return null when it cannot serve the title (e.g. no trailer key).
+  // Skip to the next provider instead of ending on an empty frame.
+  if (provider.id === 'trailer' && !url) {
+    return buildStreamUrl(getProvider(FALLBACK_ORDER[0]), movie, season, episode);
+  }
+  return url;
 };
 
 const LAST_SERVER_KEY = 'apexwatch_last_server';
@@ -135,4 +141,54 @@ export const rememberProvider = (id) => {
   } catch {
     /* storage full */
   }
+};
+
+/**
+ * Normalise the postMessage payloads the different hosts send into one shape:
+ *   { kind: 'time' | 'play' | 'pause' | 'ended' | 'seek' | 'duration' | 'error',
+ *     currentTime?, duration?, message? }
+ * Hosts that send nothing (Cinezo) simply return null; the watchdog then
+ * relies on the user interacting with the frame.
+ */
+const VIDLINK_KINDS = {
+  timeupdate: 'time',
+  play: 'play',
+  playing: 'play',
+  pause: 'pause',
+  ended: 'ended',
+  seeked: 'seek',
+  seek: 'seek',
+  error: 'error',
+};
+
+export const parsePlayerEvent = (data) => {
+  if (!data || typeof data !== 'object') return null;
+
+  // VidLink: { type: 'PLAYER_EVENT', data: { event, currentTime, duration } }
+  if (data.type === 'PLAYER_EVENT' && data.data) {
+    const d = data.data;
+    const kind = VIDLINK_KINDS[String(d.event || '').toLowerCase()];
+    if (!kind) return null;
+    return {
+      kind,
+      currentTime: typeof d.currentTime === 'number' ? d.currentTime : undefined,
+      duration: typeof d.duration === 'number' ? d.duration : undefined,
+      message: kind === 'error' ? String(d.message || d.error || 'playback error') : undefined,
+    };
+  }
+
+  // BingeAPI: { source: 'bingeapi_player', event, info }
+  if (data.source === 'bingeapi_player') {
+    const ev = String(data.event || '').toLowerCase();
+    const n = Number(data.info);
+    if (ev === 'time' || ev === 'seek') return { kind: ev, currentTime: Number.isFinite(n) ? n : 0 };
+    if (ev === 'duration') return { kind: 'duration', duration: Number.isFinite(n) ? n : 0 };
+    if (ev === 'play' || ev === 'playing') return { kind: 'play' };
+    if (ev === 'pause') return { kind: 'pause' };
+    if (ev === 'ended') return { kind: 'ended' };
+    if (ev === 'error') return { kind: 'error', message: String(data.info || 'playback error') };
+    return null;
+  }
+
+  return null;
 };
