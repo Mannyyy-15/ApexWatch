@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { BookMarked, History as HistoryIcon, Play, Trash2, Clock, ChevronRight, ChevronDown, Lock, Download } from 'lucide-react';
+import { BookMarked, History as HistoryIcon, Play, Trash2, Clock, ChevronRight, ChevronDown, Lock, Download, BarChart3 } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
 import { firestoreService } from '../utils/firestore';
 import { tmdb } from '../utils/tmdb';
@@ -125,7 +125,14 @@ export function ProfileLibrary() {
  </div>
  
  {/* Tabs Selector Strip */}
- <div className="flex gap-2.5 overflow-x-auto hide-scrollbar scroll-smooth">
+ <div className="flex items-center gap-2.5 overflow-x-auto hide-scrollbar scroll-smooth">
+ <button
+ onClick={() => setCurrentView('stats')}
+ className="library-tab-button flex-shrink-0 flex items-center gap-2 px-5 py-3 rounded-xl font-black text-[10px] md:text-xs uppercase tracking-widest border border-white/5 bg-white/5 text-white/50 hover:text-white hover:bg-white/10 hover:border-white/10 transition-all duration-300 cursor-pointer select-none active:scale-95 tv-focusable"
+ >
+ <BarChart3 size={14} />
+ <span>My Stats</span>
+ </button>
  {tabs.map((tab) => {
  const isActive = activeTab === tab.name;
  return (

@@ -36,7 +36,8 @@ export function StatsDashboard() {
  completedCount: 0,
  totalStarted: 0,
  favoriteGenres: [],
- topShow: null
+ topShow: null,
+ topShowSeconds: 0
  });
 
  useEffect(() => {
@@ -94,7 +95,8 @@ export function StatsDashboard() {
  completedCount: completed,
  totalStarted: history.length,
  favoriteGenres: sortedGenres,
- topShow: topItem
+ topShow: topItem,
+ topShowSeconds: mostWatchedSecs
  });
  } catch (error) {
  console.error('Error calculating stats:', error);
@@ -261,7 +263,7 @@ export function StatsDashboard() {
  <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-accent/20 border border-accent/30 rounded-lg">
  <Play className="w-3 h-3 text-accent" fill="currentColor" />
  <span className="text-[10px] font-black uppercase tracking-widest text-white/90">
- {Math.floor(mostWatchedSecs / 60) || Math.floor((stats.topShow.progressSeconds || 0)/60)} Mins
+ {Math.floor((stats.topShowSeconds || stats.topShow.progressSeconds || 0) / 60)} Mins
  </span>
  </div>
  </div>

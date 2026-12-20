@@ -399,6 +399,11 @@ class CastService {
     }
   }
 
+  // Kept as an alias: older callers use this name.
+  async sendRemoteCommand(command, extraParams = {}) {
+    return this.sendCommand(command, extraParams);
+  }
+
   // Stop Casting / Disconnect
   async stopCasting() {
     if (this.activeTvId) {

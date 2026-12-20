@@ -157,10 +157,13 @@ export function AppProvider({ children }) {
 
  if (!userDoc.exists()) {
  // Initialize new user
+ const now = Date.now();
  const newUserData = {
  email: currentUser.email,
- createdAt: new Date().toISOString(),
- subscriptionPlan: 'free'
+ createdAt: now,
+ updatedAt: now,
+ subscriptionPlan: 'free',
+ role: 'user'
  };
  await setDoc(userDocRef, newUserData);
  setUserData(newUserData);
@@ -434,46 +437,31 @@ export function AppProvider({ children }) {
  const joinWatchParty = async (code) => {
  if (!code) return false;
  const cleanCode = code.trim().toUpperCase();
+ // A real room needs a signed-in user and a saved room. Never fake a match.
+ if (!user || user.uid === 'mock-user') return false;
  const partyRef = doc(db, 'watchParties', cleanCode);
  const memberName = activeProfile?.name || user?.displayName || 'Guest';
  const memberAvatar = activeProfile?.avatarUrl || user?.photoURL || 'https://api.dicebear.com/7.x/avataaars/svg?seed=Guest';
 
  let partyData = null;
-
- if (user && user.uid !== 'mock-user') {
  try {
  const snap = await getDoc(partyRef);
- if (snap.exists()) {
+ if (!snap.exists()) return false;
  partyData = snap.data();
  const updatedMembers = [...(partyData.members || [])];
  if (!updatedMembers.some(m => m.name === memberName)) {
  updatedMembers.push({ name: memberName, avatar: memberAvatar, joinedAt: Date.now() });
  await setDoc(partyRef, { members: updatedMembers }, { merge: true });
- }
+ partyData = { ...partyData, members: updatedMembers };
  }
  } catch (error) {
  console.warn('Firestore WatchParty Join Error:', error.message);
- }
- }
-
- if (!partyData) {
- partyData = {
- partyCode: cleanCode,
- hostId: 'simulated-host',
- contentId: activeMovieId || '273240',
- contentType: activeMediaType || 'tv',
- contentTitle: 'Off Campus',
- contentPoster: '',
- isPlaying: false,
- currentTime: 0,
- members: [
- { name: 'Host', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=Host', joinedAt: Date.now() - 10000 },
- { name: memberName, avatar: memberAvatar, joinedAt: Date.now() }
- ]
- };
+ return false;
  }
 
- setIsPartyHost(partyData.hostId === (user?.uid || 'mock-host'));
+ if (!partyData) return false;
+
+ setIsPartyHost(partyData.hostId === user.uid);
  setActiveParty(partyData);
  setActiveMovieId(partyData.contentId);
  setActiveMediaType(partyData.contentType);

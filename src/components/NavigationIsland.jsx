@@ -241,6 +241,7 @@ export function NavigationIsland() {
  <MenuButton icon={<BookMarked size={16}/>} label="Watchlist" onClick={() => { setLibraryTab('Watchlist'); setCurrentView('library'); setShowProfileMenu(false); }} />
  <MenuButton icon={<History size={16}/>} label="History" onClick={() => { setLibraryTab('History'); setCurrentView('library'); setShowProfileMenu(false); }} />
  <MenuButton icon={<Download size={16}/>} label="Downloads" onClick={() => { setLibraryTab('Downloads'); setCurrentView('library'); setShowProfileMenu(false); }} />
+ <MenuButton icon={<BarChart3 size={16}/>} label="My Stats" onClick={() => { setCurrentView('stats'); setShowProfileMenu(false); }} />
  <MenuButton icon={<Cast size={16}/>} label="Cast to TV" onClick={() => { setShowCastModal(true); setShowProfileMenu(false); }} />
  <MenuButton icon={<Users size={16}/>} label="Switch Profile" onClick={() => { setCurrentView('profiles'); setShowProfileMenu(false); }} />
  </div>
@@ -383,6 +384,7 @@ export function NavigationIsland() {
   <MenuButton icon={<BookMarked size={14}/>} label="Watchlist" onClick={() => { setLibraryTab('Watchlist'); setCurrentView('library'); setShowProfileMenu(false); }} />
   <MenuButton icon={<History size={14}/>} label="History" onClick={() => { setLibraryTab('History'); setCurrentView('library'); setShowProfileMenu(false); }} />
   <MenuButton icon={<Download size={14}/>} label="Downloads" onClick={() => { setLibraryTab('Downloads'); setCurrentView('library'); setShowProfileMenu(false); }} />
+  <MenuButton icon={<BarChart3 size={14}/>} label="My Stats" onClick={() => { setCurrentView('stats'); setShowProfileMenu(false); }} />
   {isNative ? (
   updateAvailable && (
   <MenuButton icon={<Download size={14} className="text-accent"/>} label="Update App" onClick={() => { handleDownloadApp(); setShowProfileMenu(false); }} />

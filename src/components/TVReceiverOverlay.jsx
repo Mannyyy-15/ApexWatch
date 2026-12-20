@@ -41,6 +41,9 @@ export function TVReceiverOverlay() {
           setTimeout(() => setIncomingCastToast(null), 6000);
         } else if (command === 'STOP') {
           if (setCurrentView) setCurrentView('home');
+        } else if (['PLAY', 'PAUSE', 'SEEK', 'NEXT_EPISODE', 'CHANGE_SERVER'].includes(command)) {
+          // The player listens for this event and applies the command.
+          window.dispatchEvent(new CustomEvent('apex_cast_command', { detail: sessionData }));
         }
       });
 

@@ -86,9 +86,9 @@ export const STREAM_PROVIDERS = [
     label: 'Trailer',
     quality: 'HD',
     supports: ['movie', 'tv'],
-    build: ({ trailerKey }) =>
+    build: ({ trailerKey, startTime }) =>
       trailerKey
-        ? `https://www.youtube.com/embed/${trailerKey}?autoplay=1&mute=0&controls=1&rel=0&playsinline=1`
+        ? `https://www.youtube.com/embed/${trailerKey}?autoplay=1&mute=0&controls=1&rel=0&playsinline=1${startTime > 0 ? `&start=${Math.floor(startTime)}` : ''}`
         : null,
   },
 ];
@@ -103,7 +103,7 @@ export const providersFor = (type = 'movie') => {
 export const getProvider = (id) =>
   STREAM_PROVIDERS.find((p) => p.id === id) || STREAM_PROVIDERS[0];
 
-export const buildStreamUrl = (provider, movie, season = 1, episode = 1) => {
+export const buildStreamUrl = (provider, movie, season = 1, episode = 1, startTime = 0) => {
   if (!provider || !movie) return null;
   const id = movie.tmdbId || movie.id;
   if (!id) return null;
@@ -113,11 +113,12 @@ export const buildStreamUrl = (provider, movie, season = 1, episode = 1) => {
     season: season || 1,
     episode: episode || 1,
     trailerKey: movie.trailerKey,
+    startTime: startTime || 0,
   });
   // A provider can return null when it cannot serve the title (e.g. no trailer key).
   // Skip to the next provider instead of ending on an empty frame.
   if (provider.id === 'trailer' && !url) {
-    return buildStreamUrl(getProvider(FALLBACK_ORDER[0]), movie, season, episode);
+    return buildStreamUrl(getProvider(FALLBACK_ORDER[0]), movie, season, episode, startTime);
   }
   return url;
 };

@@ -39,34 +39,34 @@ export function CastRemoteControl({ castSession, onDisconnect }) {
   const togglePlayPause = () => {
     const newPlayState = !isPlaying;
     setIsPlaying(newPlayState);
-    castService.sendRemoteCommand(newPlayState ? 'PLAY' : 'PAUSE');
+    castService.sendCommand(newPlayState ? 'PLAY' : 'PAUSE');
   };
 
   // Handle Seek -10s
   const handleSeekBackward = () => {
     const newTime = Math.max(0, currentTime - 10);
     setCurrentTime(newTime);
-    castService.sendRemoteCommand('SEEK', { time: newTime });
+    castService.sendCommand('SEEK', { time: newTime });
   };
 
   // Handle Seek +10s
   const handleSeekForward = () => {
     const newTime = currentTime + 10;
     setCurrentTime(newTime);
-    castService.sendRemoteCommand('SEEK', { time: newTime });
+    castService.sendCommand('SEEK', { time: newTime });
   };
 
   // Handle Next Episode
   const handleNextEpisode = () => {
     const nextEp = (sessionData.episode || 1) + 1;
     setSessionData(prev => ({ ...prev, episode: nextEp }));
-    castService.sendRemoteCommand('NEXT_EPISODE', { episode: nextEp });
+    castService.sendCommand('NEXT_EPISODE', { season: sessionData.season || 1, episode: nextEp });
   };
 
   // Handle Server Switch
   const handleServerChange = (serverId) => {
     setSessionData(prev => ({ ...prev, server: serverId }));
-    castService.sendRemoteCommand('CHANGE_SERVER', { server: serverId });
+    castService.sendCommand('CHANGE_SERVER', { server: serverId });
   };
 
   // Handle Disconnect

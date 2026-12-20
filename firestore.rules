@@ -1,5 +1,3 @@
-// firebase-blueprint.json analysis and Draft Rules implementation
-
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -10,9 +8,9 @@ service cloud.firestore {
 
     // --- PRIMITIVES ---
     function isSignedIn() { return request.auth != null; }
-    function isAdmin() { 
-      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) 
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'; 
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
     // Allow bootstrapped admin based on email
     function isSuperAdmin() {
@@ -21,14 +19,15 @@ service cloud.firestore {
     function hasAdminAccess() {
       return isSuperAdmin() || isAdmin();
     }
-    
-    function isValidId(id) { 
-      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); 
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
     function incoming() { return request.resource.data; }
     function existing() { return resource.data; }
+    function isTime(v) { return v is number || v is timestamp; }
 
-    // --- VALIDATION BLUEPRINTS ---
+    // --- VALIDATION BLUEPRINTS (match the shapes the app writes) ---
 
     function isValidUser(data) {
       return data.keys().hasAll(['email', 'subscriptionPlan', 'role', 'createdAt', 'updatedAt']) &&
@@ -36,41 +35,64 @@ service cloud.firestore {
              data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
              data.subscriptionPlan in ['free', 'basic', 'premium'] &&
              data.role in ['user', 'admin'] &&
-             data.createdAt is number &&
-             data.updatedAt is number;
+             isTime(data.createdAt) &&
+             isTime(data.updatedAt);
     }
 
     function isValidProfile(data) {
-      let optionalPin = 'pin' in data ? 1 : 0;
-      let optionalLanguage = 'preferredLanguage' in data ? 1 : 0;
       return data.keys().hasAll(['name', 'avatarUrl', 'isKid', 'createdAt', 'updatedAt']) &&
-             data.keys().size() == 5 + optionalPin + optionalLanguage &&
+             data.keys().hasOnly(['name', 'avatarUrl', 'isKid', 'pin', 'preferredLanguage',
+                                  'hasOnboarded', 'preferredGenres', 'preferredLanguages',
+                                  'createdAt', 'updatedAt']) &&
              data.name is string && data.name.size() > 0 && data.name.size() <= 50 &&
              data.avatarUrl is string && data.avatarUrl.size() <= 1000 &&
              data.isKid is bool &&
-             data.createdAt is number &&
-             data.updatedAt is number &&
+             isTime(data.createdAt) &&
+             isTime(data.updatedAt) &&
              (!('pin' in data) || (data.pin is string && data.pin.size() <= 10)) &&
-             (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage.size() <= 20));
+             (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage.size() <= 20)) &&
+             (!('hasOnboarded' in data) || data.hasOnboarded is bool) &&
+             (!('preferredGenres' in data) || (data.preferredGenres is list && data.preferredGenres.size() <= 30)) &&
+             (!('preferredLanguages' in data) || (data.preferredLanguages is list && data.preferredLanguages.size() <= 30));
     }
 
     function isValidWatchProgress(data) {
-      return data.keys().hasAll(['contentId', 'contentType', 'progressSeconds', 'durationSeconds', 'completed', 'updatedAt']) &&
-             data.keys().size() == 6 &&
-             data.contentId is string && data.contentId.size() > 0 && data.contentId.size() <= 128 &&
-             data.contentType in ['movie', 'episode'] &&
-             data.progressSeconds is number &&
-             data.durationSeconds is number &&
+      return data.keys().hasAll(['progressSeconds', 'durationSeconds', 'completed', 'updatedAt']) &&
+             data.keys().hasOnly(['contentId', 'contentType', 'type', 'progressSeconds', 'durationSeconds',
+                                  'progress', 'completed', 'updatedAt', 'title', 'poster', 'backdrop',
+                                  'year', 'season', 'episode', 'genres']) &&
+             data.progressSeconds is number && data.progressSeconds >= 0 &&
+             data.durationSeconds is number && data.durationSeconds >= 0 &&
              data.completed is bool &&
-             data.updatedAt is number;
+             isTime(data.updatedAt);
     }
 
     function isValidListItem(data) {
       return data.keys().hasAll(['contentId', 'contentType', 'addedAt']) &&
              data.keys().size() == 3 &&
              data.contentId is string && data.contentId.size() > 0 && data.contentId.size() <= 128 &&
-             data.contentType in ['movie', 'series'] &&
-             data.addedAt is number;
+             data.contentType in ['movie', 'tv', 'series'] &&
+             isTime(data.addedAt);
+    }
+
+    function isValidPartyCreate(data) {
+      return data.keys().hasAll(['partyCode', 'hostId', 'contentId', 'contentType', 'contentTitle',
+                                 'isPlaying', 'currentTime', 'members', 'createdAt']) &&
+             data.keys().hasOnly(['partyCode', 'hostId', 'contentId', 'contentType', 'contentTitle',
+                                  'contentPoster', 'isPlaying', 'currentTime', 'members', 'createdAt']) &&
+             data.hostId is string && data.hostId.size() > 0 &&
+             data.isPlaying is bool &&
+             data.currentTime is number && data.currentTime >= 0 &&
+             data.members is list && data.members.size() >= 1 && data.members.size() <= 50 &&
+             isTime(data.createdAt);
+    }
+
+    function isValidPartyUpdate(data) {
+      return data.hostId == existing().hostId &&
+             data.partyCode == existing().partyCode &&
+             (!('members' in data) || (data.members is list && data.members.size() <= 50)) &&
+             (!('isPlaying' in data) || data.isPlaying is bool) &&
+             (!('currentTime' in data) || (data.currentTime is number && data.currentTime >= 0));
     }
 
     function isValidContent(data) {
@@ -137,50 +159,51 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isSignedIn() && (request.auth.uid == userId || hasAdminAccess());
       allow list: if hasAdminAccess();
-      
+
       allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
                     isValidUser(incoming()) &&
                     incoming().email == request.auth.token.email &&
-                    // Only super admin can create themselves as admin, others must be user or set by an admin
-                    (incoming().role == 'user' || isSuperAdmin()) &&
-                    incoming().createdAt == request.time &&
-                    incoming().updatedAt == request.time;
-                    
-      allow update: if isSignedIn() && request.auth.uid == userId && isValidUser(incoming()) &&
+                    (incoming().role == 'user' || isSuperAdmin());
+
+      allow update: if isSignedIn() && isValidUser(incoming()) &&
                     incoming().email == existing().email &&
                     incoming().createdAt == existing().createdAt &&
-                    incoming().updatedAt == request.time &&
-                    (incoming().diff(existing()).affectedKeys().hasOnly(['subscriptionPlan', 'updatedAt'])) ||
-                    hasAdminAccess();
-                    
+                    (
+                      (
+                        request.auth.uid == userId &&
+                        (incoming().role == existing().role) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['subscriptionPlan', 'updatedAt'])
+                      ) ||
+                      hasAdminAccess()
+                    );
+
       allow delete: if hasAdminAccess();
 
       match /profiles/{profileId} {
         allow read: if isSignedIn() && (request.auth.uid == userId || hasAdminAccess());
-        
+
         allow create: if isSignedIn() && isValidId(userId) && isValidId(profileId) && request.auth.uid == userId &&
                       isValidProfile(incoming()) &&
                       incoming().createdAt == request.time &&
                       incoming().updatedAt == request.time;
-                      
+
         allow update: if isSignedIn() && request.auth.uid == userId && isValidProfile(incoming()) &&
                       incoming().createdAt == existing().createdAt &&
                       incoming().updatedAt == request.time &&
-                      incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatarUrl', 'isKid', 'pin', 'preferredLanguage', 'updatedAt']);
-                      
+                      incoming().diff(existing()).affectedKeys().hasOnly([
+                        'name', 'avatarUrl', 'isKid', 'pin', 'preferredLanguage',
+                        'hasOnboarded', 'preferredGenres', 'preferredLanguages', 'updatedAt'
+                      ]);
+
         allow delete: if isSignedIn() && (request.auth.uid == userId || hasAdminAccess());
 
         match /watchProgress/{contentId} {
           allow read: if isSignedIn() && (request.auth.uid == userId || hasAdminAccess());
           allow create: if isSignedIn() && isValidId(userId) && isValidId(profileId) && isValidId(contentId) && request.auth.uid == userId &&
                         isValidWatchProgress(incoming()) &&
-                        incoming().contentId == contentId &&
                         incoming().updatedAt == request.time;
           allow update: if isSignedIn() && request.auth.uid == userId && isValidWatchProgress(incoming()) &&
-                        incoming().contentId == existing().contentId &&
-                        incoming().contentType == existing().contentType &&
-                        incoming().updatedAt == request.time &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['progressSeconds', 'durationSeconds', 'completed', 'updatedAt']);
+                        incoming().updatedAt == request.time;
           allow delete: if isSignedIn() && (request.auth.uid == userId || hasAdminAccess());
         }
 
@@ -208,15 +231,15 @@ service cloud.firestore {
 
     match /content/{contentId} {
       allow read: if isSignedIn() && (resource.data.isPublished == true || hasAdminAccess());
-      
+
       allow create: if hasAdminAccess() && isValidId(contentId) && isValidContent(incoming()) &&
                     incoming().createdAt == request.time &&
                     incoming().updatedAt == request.time;
-                    
+
       allow update: if hasAdminAccess() && isValidContent(incoming()) &&
                     incoming().createdAt == existing().createdAt &&
                     incoming().updatedAt == request.time;
-                    
+
       allow delete: if hasAdminAccess();
 
       match /seasons/{seasonId} {
@@ -231,7 +254,7 @@ service cloud.firestore {
           allow create: if hasAdminAccess() && isValidId(contentId) && isValidId(seasonId) && isValidId(episodeId) && isValidEpisode(incoming()) &&
                         incoming().seasonId == seasonId &&
                         incoming().seriesId == contentId;
-          allow update: if hasAdminAccess() && isValidEpisode(incoming()) && 
+          allow update: if hasAdminAccess() && isValidEpisode(incoming()) &&
                         incoming().seasonId == existing().seasonId &&
                         incoming().seriesId == existing().seriesId;
           allow delete: if hasAdminAccess();
@@ -239,13 +262,39 @@ service cloud.firestore {
       }
     }
 
+    // --- WATCH PARTIES ---
+    // Signed-in users can read a room. Only the host creates it.
+    // Any signed-in member can add/remove themselves or sync playback state.
+    match /watchParties/{partyCode} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(partyCode) && isValidPartyCreate(incoming()) &&
+                    incoming().hostId == request.auth.uid &&
+                    incoming().partyCode == partyCode;
+      allow update: if isSignedIn() &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['members', 'isPlaying', 'currentTime']) &&
+                    isValidPartyUpdate(incoming());
+      allow delete: if isSignedIn() && existing().hostId == request.auth.uid;
+    }
+
     // --- TV CAST & APEXCAST DISCOVERY ---
+    // No public access. A TV receiver owns its own doc. Signed-in devices can
+    // list receivers to cast, and can read/write cast sessions.
     match /tv_cast_receivers/{receiverId} {
-      allow read, write: if true;
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(receiverId) &&
+                    incoming().tvId == receiverId &&
+                    incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() &&
+                    (existing().userId == request.auth.uid || existing().userId == 'guest' || !('userId' in existing())) &&
+                    incoming().tvId == receiverId &&
+                    incoming().userId == request.auth.uid;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
     }
 
     match /tv_cast_sessions/{sessionId} {
-      allow read, write: if true;
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(sessionId);
+      allow delete: if isSignedIn();
     }
 
     // --- APP METADATA & UPDATES ---

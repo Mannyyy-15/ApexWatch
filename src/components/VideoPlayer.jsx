@@ -85,22 +85,119 @@ export function VideoPlayer() {
     setTimeout(() => setHudToast(null), 2000);
   }, []);
 
+  // Refs for control handlers that run outside the React render cycle.
+  const localTimeRef = useRef(0);
+  const durationRef = useRef(0);
+  const iframePausedRef = useRef(false);
+  const mutedRef = useRef(false);
+  const hostReportsTimeRef = useRef(false);
+  const lastIframeSaveRef = useRef(0);
+  const selectedServerRef = useRef(selectedServer);
+  useEffect(() => { localTimeRef.current = localTime; }, [localTime]);
+  useEffect(() => { durationRef.current = duration; }, [duration]);
+  useEffect(() => { selectedServerRef.current = selectedServer; }, [selectedServer]);
+
+  // Send a command to the embedded player. Hosts that listen apply it;
+  // hosts that send nothing (Cinezo) ignore it and show the source's own UI.
+  const postToPlayer = useCallback((payload, asString = false) => {
+    const iframe = iframeRef.current;
+    if (!iframe || !iframe.contentWindow) return false;
+    try {
+      iframe.contentWindow.postMessage(asString ? JSON.stringify(payload) : payload, '*');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }, []);
+
   const handleSkipIntro = useCallback(() => {
-    const target = (localTime || 0) + 85;
-    setStartTime(target);
     setShowSkipIntro(false);
-    showHud('⚡ Skipped Intro (+85s)');
-    setPlayerReady(false);
-    setTimeout(() => setPlayerReady(true), 200);
-  }, [localTime, showHud]);
+    const video = videoRef.current;
+    if (video) {
+      const target = Math.min(video.duration || Infinity, (video.currentTime || 0) + 85);
+      video.currentTime = target;
+      setLocalTime(target);
+      showHud('⚡ Skipped Intro (+85s)');
+      return;
+    }
+    const server = selectedServerRef.current;
+    const target = (localTimeRef.current || 0) + 85;
+    if (server === 'trailer') {
+      setStartTime(target);
+      setLocalTime(target);
+      showHud('⚡ Skipped Intro (+85s)');
+      return;
+    }
+    const sent = postToPlayer({ type: 'player', action: 'seek', time: target });
+    if (server === 'bingeapi') postToPlayer({ source: 'apex_sender', event: 'seek', info: target });
+    showHud(sent && server !== 'cinezo' ? '⚡ Skip intro sent' : 'Skip is not available on this source');
+  }, [showHud, postToPlayer]);
 
   const handleSeek = useCallback((delta) => {
-    const target = Math.max(0, (localTime || 0) + delta);
-    setStartTime(target);
-    showHud(delta > 0 ? `⏩ +${delta}s` : `⏪ ${delta}s`);
-    setPlayerReady(false);
-    setTimeout(() => setPlayerReady(true), 200);
-  }, [localTime, showHud]);
+    const video = videoRef.current;
+    if (video) {
+      const target = Math.max(0, Math.min(video.duration || Infinity, (video.currentTime || 0) + delta));
+      video.currentTime = target;
+      setLocalTime(target);
+      showHud(delta > 0 ? `⏩ +${delta}s` : `⏪ ${delta}s`);
+      return;
+    }
+    const server = selectedServerRef.current;
+    const target = Math.max(0, (localTimeRef.current || 0) + delta);
+    if (server === 'trailer') {
+      setStartTime(target);
+      setLocalTime(target);
+      showHud(delta > 0 ? `⏩ +${delta}s` : `⏪ ${delta}s`);
+      return;
+    }
+    const sent = postToPlayer({ type: 'player', action: 'seek', time: target });
+    if (server === 'bingeapi') postToPlayer({ source: 'apex_sender', event: 'seek', info: target });
+    if (sent && server !== 'cinezo') {
+      setLocalTime(target);
+      showHud(delta > 0 ? `⏩ +${delta}s` : `⏪ ${delta}s`);
+    } else {
+      showHud("Use the source player's seek bar");
+    }
+  }, [showHud, postToPlayer]);
+
+  const togglePlayPause = useCallback(() => {
+    const video = videoRef.current;
+    if (video) {
+      if (video.paused) {
+        video.play().catch(() => {});
+        iframePausedRef.current = false;
+        showHud('Play');
+      } else {
+        video.pause();
+        iframePausedRef.current = true;
+        showHud('Pause');
+      }
+      return;
+    }
+    if (!iframeRef.current) return;
+    const nextPaused = !iframePausedRef.current;
+    iframePausedRef.current = nextPaused;
+    if (selectedServerRef.current === 'trailer') {
+      postToPlayer({ event: 'command', func: nextPaused ? 'pauseVideo' : 'playVideo', args: '' }, true);
+    } else {
+      postToPlayer({ type: 'player', action: nextPaused ? 'pause' : 'play' });
+    }
+    showHud(nextPaused ? 'Pause' : 'Play');
+  }, [postToPlayer, showHud]);
+
+  const toggleMute = useCallback(() => {
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    const video = videoRef.current;
+    if (video) {
+      video.muted = next;
+    } else if (selectedServerRef.current === 'trailer') {
+      postToPlayer({ event: 'command', func: next ? 'mute' : 'unMute', args: '' }, true);
+    } else {
+      postToPlayer({ type: 'player', action: next ? 'mute' : 'unmute' });
+    }
+    showHud(next ? 'Muted' : 'Unmuted');
+  }, [postToPlayer, showHud]);
 
   const handleDoubleTap = (side) => {
     const now = Date.now();
@@ -349,10 +446,12 @@ export function VideoPlayer() {
     };
   }, [selectedServer, activeMovieId, activeSeason, activeEpisode]);
 
-  // New title: the hop budget starts over.
+  // New title: the hop budget starts over and the clock goes back to zero.
   useEffect(() => {
     autoHopsRef.current = 0;
     setStreamIndex(0);
+    setLocalTime(0);
+    localTimeRef.current = 0;
   }, [activeMovieId, activeSeason, activeEpisode]);
 
   // Playback confirmed: remember this host and cancel the watchdog.
@@ -452,7 +551,9 @@ export function VideoPlayer() {
 
  const formatted = tmdb.formatMovie(data);
  const trailer = data?.videos?.results?.find(v => v.type === 'Trailer' && v.site === 'YouTube');
- setMovie({ ...formatted, trailerKey: trailer?.key || null });
+ const runtimeMinutes = data?.runtime || data?.episode_run_time?.[0] || 0;
+ setMovie({ ...formatted, trailerKey: trailer?.key || null, runtimeSeconds: runtimeMinutes * 60 });
+ if (runtimeMinutes > 0) setDuration(prev => prev || runtimeMinutes * 60);
 
         // If joining a Watch Party, sync starting time from the active room
         if (activeParty) {
@@ -464,6 +565,7 @@ export function VideoPlayer() {
               setSavedProgress(progress);
               setShowResumeToast(true);
               setTimeout(() => setShowResumeToast(false), 10000);
+              if (progress.durationSeconds) setDuration(prev => prev || progress.durationSeconds);
             }
             
             // Save to history
@@ -527,6 +629,7 @@ export function VideoPlayer() {
 
           if (evt.kind === 'play' || evt.kind === 'time' || evt.kind === 'seek') {
             playbackConfirmedRef.current = true;
+            if (evt.kind === 'time' || evt.kind === 'play') hostReportsTimeRef.current = true;
           }
 
           const eventName = evt.kind === 'time' ? 'timeupdate' : evt.kind;
@@ -576,6 +679,75 @@ export function VideoPlayer() {
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
   }, [movie?.id, user?.uid, activeProfile?.id, activeParty?.partyCode, isPartyHost, duration, activeSeason, activeEpisode, advanceServer]);
+
+  // Iframe hosts that send no time events (Cinezo) get an estimated clock, so
+  // progress, History and Continue Watching still work. Hosts that send real
+  // events set hostReportsTimeRef and this clock stops.
+  useEffect(() => {
+    if (!movie || !playerReady) return;
+    if (movie.source === 'archive' || movie.streams?.length > 0) return;
+    hostReportsTimeRef.current = false;
+    const base = Math.max(0, startTime || 0, localTimeRef.current || 0);
+    lastIframeSaveRef.current = base;
+    let elapsed = 0;
+    const save = (seconds) => {
+      if (!user || !activeProfile || seconds <= 0) return;
+      const total = durationRef.current || movie.runtimeSeconds || 0;
+      firestoreService.saveWatchProgress(user.uid, activeProfile.id, movie.id, {
+        progressSeconds: seconds,
+        durationSeconds: total,
+        completed: total > 0 && seconds / total >= 0.95,
+        contentType: movie.type,
+        title: movie.title,
+        poster: movie.poster,
+        backdrop: movie.backdrop,
+        year: movie.year,
+        season: activeSeason,
+        episode: activeEpisode,
+        genres: movie.tags || []
+      }).catch(() => {});
+    };
+    const timer = setInterval(() => {
+      if (document.hidden || iframePausedRef.current || hostReportsTimeRef.current) return;
+      elapsed += 1;
+      const t = base + elapsed;
+      localTimeRef.current = t;
+      setLocalTime(t);
+      if (t - lastIframeSaveRef.current >= 15) {
+        lastIframeSaveRef.current = t;
+        lastSavedTimeRef.current = t;
+        save(t);
+      }
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+      save(localTimeRef.current);
+    };
+  }, [movie?.id, playerReady, selectedServer, activeSeason, activeEpisode, startTime, user?.uid, activeProfile?.id]);
+
+  // Progress saving for native <video> playback (Archive).
+  useEffect(() => {
+    if (!movie || !playerReady) return;
+    if (!(movie.source === 'archive' || movie.streams?.length > 0)) return;
+    if (!user || !activeProfile) return;
+    const t = localTime;
+    if (t <= 0 || Math.abs(t - lastSavedTimeRef.current) < 15) return;
+    lastSavedTimeRef.current = t;
+    const total = durationRef.current || 0;
+    firestoreService.saveWatchProgress(user.uid, activeProfile.id, movie.id, {
+      progressSeconds: t,
+      durationSeconds: total,
+      completed: total > 0 && t / total >= 0.95,
+      contentType: movie.type,
+      title: movie.title,
+      poster: movie.poster,
+      backdrop: movie.backdrop,
+      year: movie.year,
+      season: activeSeason,
+      episode: activeEpisode,
+      genres: movie.tags || []
+    }).catch(() => {});
+  }, [localTime, movie?.id, playerReady, user?.uid, activeProfile?.id, activeSeason, activeEpisode]);
 
  // Host Watch Party Periodical Sync Effect
  useEffect(() => {
@@ -663,6 +835,57 @@ export function VideoPlayer() {
  }
  };
 
+ // Global shortcuts from MainLayout (Space / M / Esc).
+ useEffect(() => {
+ const handleGlobalShortcut = (e) => {
+ const key = (e.detail?.key || '').toLowerCase();
+ if (key === ' ' || key === 'spacebar' || e.detail?.code === 'Space') {
+ togglePlayPause();
+ } else if (key === 'm') {
+ toggleMute();
+ } else if (key === 'escape') {
+ if (activeParty) leaveWatchParty(); else goBack();
+ }
+ };
+ window.addEventListener('global_shortcut', handleGlobalShortcut);
+ return () => window.removeEventListener('global_shortcut', handleGlobalShortcut);
+ }, [togglePlayPause, toggleMute, activeParty, leaveWatchParty, goBack]);
+
+ // Remote control commands sent from a phone to this TV receiver.
+ useEffect(() => {
+ const handleCastCommand = (e) => {
+ const cmd = e.detail || {};
+ const video = videoRef.current;
+ if (cmd.command === 'PLAY') {
+ iframePausedRef.current = false;
+ if (video) video.play().catch(() => {});
+ else postToPlayer({ type: 'player', action: 'play' });
+ } else if (cmd.command === 'PAUSE') {
+ iframePausedRef.current = true;
+ if (video) video.pause();
+ else postToPlayer({ type: 'player', action: 'pause' });
+ } else if (cmd.command === 'SEEK') {
+ const target = Math.max(0, Number(cmd.time) || 0);
+ if (video) {
+ video.currentTime = target;
+ setLocalTime(target);
+ } else if (selectedServerRef.current === 'trailer') {
+ setStartTime(target);
+ setLocalTime(target);
+ } else {
+ postToPlayer({ type: 'player', action: 'seek', time: target });
+ setLocalTime(target);
+ }
+ } else if (cmd.command === 'NEXT_EPISODE' && movie?.type === 'tv') {
+ setActiveEpisode(typeof cmd.episode === 'number' && cmd.episode > 0 ? cmd.episode : activeEpisode + 1);
+ } else if (cmd.command === 'CHANGE_SERVER' && cmd.server) {
+ setSelectedServer(cmd.server);
+ }
+ };
+ window.addEventListener('apex_cast_command', handleCastCommand);
+ return () => window.removeEventListener('apex_cast_command', handleCastCommand);
+ }, [movie?.type, activeEpisode, postToPlayer, setActiveEpisode]);
+
  const handleManualRotate = async () => {
  try {
  if (isPortrait) {
@@ -729,7 +952,7 @@ export function VideoPlayer() {
   const getEmbedUrl = () => {
     if (!movie) return null;
     if (movie.source === 'archive') return null; // native <video>, not an embed
-    return buildStreamUrl(getProvider(selectedServer), movie, activeSeason, activeEpisode);
+    return buildStreamUrl(getProvider(selectedServer), movie, activeSeason, activeEpisode, startTime);
   };
 
   const copyRoomCode = () => {
@@ -900,6 +1123,15 @@ export function VideoPlayer() {
                 transition={{ duration: 0.2 }}
                 className="absolute top-6 right-6 pointer-events-auto z-50 flex items-center gap-2.5"
               >
+                <button
+                  onClick={(e) => { e.stopPropagation(); setShowSubMenu(true); }}
+                  tabIndex={0}
+                  className="flex items-center gap-1.5 bg-black/60 backdrop-blur-md p-3 rounded-full border border-white/15 text-white hover:bg-white hover:text-black transition-all shadow-xl cursor-pointer tv-focusable"
+                  title="Subtitles"
+                >
+                  <Subtitles size={17} />
+                </button>
+
                 {/* Playback Speed Switcher */}
                 <div className="relative">
                   <button
@@ -926,7 +1158,16 @@ export function VideoPlayer() {
                             onClick={() => {
                               setSpeed(s);
                               setShowSpeedMenu(false);
-                              showHud(`Speed: ${s}x`);
+                              if (videoRef.current) {
+                                videoRef.current.playbackRate = s;
+                                showHud(`Speed: ${s}x`);
+                              } else if (selectedServer === 'trailer') {
+                                postToPlayer({ type: 'player', action: 'speed', value: s });
+                                showHud(`Speed: ${s}x`);
+                              } else {
+                                postToPlayer({ type: 'player', action: 'speed', value: s });
+                                showHud('Use the source player for speed');
+                              }
                             }}
                             className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-all text-left cursor-pointer ${speed === s ? 'bg-accent text-white' : 'text-white/70 hover:bg-white/10 hover:text-white'}`}
                           >
@@ -1098,10 +1339,20 @@ export function VideoPlayer() {
               >
                 <button 
                   onClick={() => {
-                    setStartTime(savedProgress.progressSeconds);
+                    const target = savedProgress.progressSeconds || 0;
+                    setStartTime(target);
+                    setLocalTime(target);
+                    localTimeRef.current = target;
+                    if (videoRef.current) {
+                      setPlayerReady(false);
+                      setTimeout(() => setPlayerReady(true), 200);
+                    } else if (selectedServer === 'trailer') {
+                      // The URL changes with startTime, so the frame reloads there.
+                    } else {
+                      postToPlayer({ type: 'player', action: 'seek', time: target });
+                      showHud('Resume sent to source player');
+                    }
                     setShowResumeToast(false);
-                    setPlayerReady(false);
-                    setTimeout(() => setPlayerReady(true), 200);
                   }}
                   className="bg-black/90 backdrop-blur-2xl border border-white/20 p-4 rounded-2xl flex items-center gap-4 hover:bg-white/10 transition-all group border-l-4 border-l-red-600"
                 >
